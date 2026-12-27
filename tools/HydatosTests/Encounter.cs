@@ -46,6 +46,14 @@ sealed class Encounter : IDisposable
         _manager.Update();
     }
 
+    public void Advance(float seconds)
+    {
+        World.Execute(new WorldState.OpFrameStart(new(World.FutureTime(seconds),
+            World.Frame.QPC + (ulong)(seconds * TimeSpan.TicksPerSecond), World.Frame.Index + 1, seconds, seconds, 1),
+            default, default, default));
+        _manager.Update();
+    }
+
     public void Cast(Actor source, uint id, float duration, WPos aim = default, Angle facing = default,
         Actor? target = null, bool interruptible = false, bool groundTarget = false)
     {

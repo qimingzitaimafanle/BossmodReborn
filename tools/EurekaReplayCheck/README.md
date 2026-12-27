@@ -9,6 +9,7 @@
 ```powershell
 dotnet run --project tools/EurekaReplayCheck -c Release -- all
 dotnet run --project tools/EurekaReplayCheck -c Release -- Pyros --require-zones 1399,1400,1401,1402,1404
+dotnet run --project tools/EurekaReplayCheck -c Release -- Pyros --mode manager --require 1399,1402
 dotnet run --project tools/EurekaReplayCheck -c Release -- Pagos --require 1358 --input 'D:\Replays'
 ```
 
@@ -16,6 +17,8 @@ dotnet run --project tools/EurekaReplayCheck -c Release -- Pagos --require 1358 
 
 ## 如何判读
 
+- 默认 `--mode registry` 按 OID 直接构建模块，可以用远处录到的战斗检查机制。`--mode manager` 改用 BMR 的 BossModuleManager，由默认配置决定是否加载和选中某个模块，只有被选中且状态机激活的帧计入活动统计。要验证自动选择，务必再跑后者。
+- `closestEngaged` 为该 FATE 的可选中本体在战斗中距录制者最近的三维距离，单位码。没有观测时为 `-`。录到技能并不保证录制者进入了模块自动加载范围。
 - 每个 FATE 一行。`loaded` 是创建模块实例的次数，`active` 是激活过的实例数，`ticks` 为激活状态下处理的帧数。一个 FATE 可有多个实例，同一场也可能录了多段。
 - `casts` 是带该 FATE 标签的不同读条技能数，包含辅助施法者。`components` 为激活组件数的峰值。`forbiddenTicks` 与 `damageTicks` 分别统计产生禁区与预测伤害的帧数，`maxSimultaneous` 为同帧禁区峰值。
 - `--require` 要求指定 FATE 至少实际激活并启用组件。`--require-zones` 额外要求至少产生过一次禁区。只有伤害提示、没有地面躲避机制的目标请使用前者。

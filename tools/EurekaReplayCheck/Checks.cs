@@ -6,6 +6,7 @@ sealed class Checks : IDisposable
     private sealed class Stats
     {
         public int Loaded, Active, Frames, Zones, Damage, Components, Errors, MaxZones;
+        public float ClosestEngaged = float.PositiveInfinity;
         public readonly HashSet<uint> Casts = [];
     }
 
@@ -17,6 +18,10 @@ sealed class Checks : IDisposable
     }
 
     private readonly Dictionary<ulong, Instance> _modules = [];
+    private readonly Dictionary<ulong, (Actor Actor, Stats Stats)> _observed = [];
+    private readonly Dictionary<BossModule, Instance> _loaded = [];
+    private BossModuleManager? _manager;
+    private static bool UseManager;
     private readonly AIHints _hints = new();
     private static readonly Dictionary<uint, Stats> Totals = [];
     private static readonly HashSet<uint> EligibleOids = [];
@@ -30,7 +35,7 @@ sealed class Checks : IDisposable
     {
         if (args.Length == 0 || args.Contains("--help"))
         {
-            Console.WriteLine("ReplayCheck Anemos|Pagos|Pyros|Hydatos|all [--input replay_dir] [--latest N] [--require 1396,1400] [--require-zones 1396,1400]");
+            Console.WriteLine("ReplayCheck Anemos|Pagos|Pyros|Hydatos|all [--mode registry|manager] [--input replay_dir] [--latest N] [--require 1396,1400] [--require-zones 1396,1400]");
             return 0;
         }
         var island = args[0];
@@ -44,6 +49,9 @@ sealed class Checks : IDisposable
             {
                 case "--latest": latest = int.Parse(args[i + 1]); break;
                 case "--input": path = args[i + 1]; break;
+                case "--mode":
+                    UseManager = args[i + 1] switch { "registry" => false, "manager" => true, _ => throw new ArgumentException("Unknown mode") };
+                    break;
                 case "--require": foreach (var id in args[i + 1].Split(',')) Require.Add(uint.Parse(id)); break;
                 case "--require-zones": foreach (var id in args[i + 1].Split(',')) RequireZones.Add(uint.Parse(id)); break;
                 default: throw new ArgumentException("Unknown option");
@@ -87,9 +95,13 @@ sealed class Checks : IDisposable
                 if (++errors <= 6) Console.Error.WriteLine($"Input #{files}: {error.GetType().Name} in {string.Join(" / ", frames)}");
             }
         }
-        Console.WriteLine("FATE loaded active ticks casts components forbiddenTicks maxSimultaneous damageTicks moduleErrors");
+        Console.WriteLine(UseManager ? "BossModuleManager (default settings, selected module only)" : "Registry (direct OID lookup)");
+        Console.WriteLine("FATE loaded active ticks casts components forbiddenTicks maxSimultaneous damageTicks moduleErrors closestEngaged");
         foreach (var (id, s) in Totals.OrderBy(k => k.Key))
-            Console.WriteLine($"{id} {s.Loaded} {s.Active} {s.Frames} {s.Casts.Count} {s.Components} {s.Zones} {s.MaxZones} {s.Damage} {s.Errors}");
+        {
+            var distance = float.IsFinite(s.ClosestEngaged) ? s.ClosestEngaged.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) : "-";
+            Console.WriteLine($"{id} {s.Loaded} {s.Active} {s.Frames} {s.Casts.Count} {s.Components} {s.Zones} {s.MaxZones} {s.Damage} {s.Errors} {distance}");
+        }
         var missing = Require.Where(f => !Totals.TryGetValue(f, out var s) || s.Active == 0 || s.Frames == 0 || s.Components == 0 ||
             (RequireZones.Contains(f) && s.Zones == 0)).Order().ToArray();
         var active = Totals.Count(p => p.Value.Active > 0);
@@ -100,17 +112,36 @@ sealed class Checks : IDisposable
     private bool Visit(WorldState ws, WorldState.Operation op)
     {
         _ws = ws;
+        if (UseManager && _manager == null)
+        {
+            _manager = new BossModuleManager(ws, followConfig: false, quiet: true);
+            _manager.ModuleLoaded.Subscribe(m =>
+            {
+                if (m.Info is { } mi && EligibleOids.Contains(mi.PrimaryActorOID) &&
+                    mi.GroupID == ws.CurrentCFCID && Totals.TryGetValue(mi.NameID, out var stats) &&
+                    _loaded.TryAdd(m, new(m, stats)))
+                {
+                    ++stats.Loaded;
+                    m.Error.Subscribe((mod, comp, msg) => { ++stats.Errors; });
+                }
+            });
+            _manager.ModuleCrashed.Subscribe((m, _) =>
+            {
+                if (_loaded.TryGetValue(m, out var instance)) ++instance.Stats.Errors;
+            });
+        }
         // StreamRecording supplies raw operations. Once the next frame begins,
         // all actor changes and callbacks for the previous frame have run.
         if (op is WorldState.OpFrameStart) Tick();
-        if (op is WorldState.OpFrameStart or WorldState.OpZoneChange or ActorState.Operation or PartyState.OpModify)
+        if (op is WorldState.OpFrameStart or WorldState.OpZoneChange or WorldState.OpDirectorUpdate or ActorState.Operation or PartyState.OpModify)
             ws.Execute(op);
         if (op is ActorState.OpCreate c && EligibleOids.Contains(c.OID) && BossModuleRegistry.FindByOID(c.OID) is { } info &&
             info.GroupID == ws.CurrentCFCID &&
             Totals.TryGetValue(info.NameID, out var stats) && ws.Actors.Find(c.InstanceID) is { } primary)
         {
             if (c.FateID != 0 && c.FateID != info.NameID) throw new InvalidOperationException("FATE mismatch");
-            var module = BossModuleRegistry.CreateModuleForActor(ws, primary);
+            _observed[c.InstanceID] = (primary, stats);
+            var module = UseManager ? null : BossModuleRegistry.CreateModuleForActor(ws, primary);
             if (module != null)
             {
                 _modules.Add(c.InstanceID, new(module, stats));
@@ -121,37 +152,61 @@ sealed class Checks : IDisposable
         if (op is ActorState.OpCastInfo { Value: { } cast } ci && cast.IsSpell() && ws.Actors.Find(ci.InstanceID) is { } caster &&
             caster.FateID != 0 && Totals.TryGetValue(caster.FateID, out var affected))
             affected.Casts.Add(cast.Action.ID);
-        if (op is ActorState.OpDestroy d && _modules.Remove(d.InstanceID, out var ended)) ended.Module.Dispose();
+        if (op is ActorState.OpDestroy d)
+        {
+            _observed.Remove(d.InstanceID);
+            if (_modules.Remove(d.InstanceID, out var ended)) ended.Module.Dispose();
+        }
         return true;
     }
 
     private void Tick()
     {
-        if (_modules.Count == 0 || _ws?.Party.Player() is not { } pc) return;
+        if (_ws?.Party.Player() is not { } pc) return;
+        foreach (var (actor, stats) in _observed.Values)
+        {
+            if (!actor.IsTargetable || !actor.InCombat || actor.IsDeadOrDestroyed) continue;
+            var delta = actor.PosRot - pc.PosRot;
+            stats.ClosestEngaged = MathF.Min(stats.ClosestEngaged, MathF.Sqrt(delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z));
+        }
+        if (_manager != null)
+        {
+            _manager.Update();
+            if (_manager.ActiveModule is { } active && _loaded.TryGetValue(active, out var instance))
+                Evaluate(instance, pc);
+            return;
+        }
         foreach (var i in _modules.Values)
         {
-            var m = i.Module;
-            m.Update();
-            if (m.StateMachine.ActiveState == null) continue;
-            var s = i.Stats;
-            if (!i.Active) { i.Active = true; ++s.Active; }
-            s.Components = Math.Max(s.Components, m.Components.Count);
-            ++s.Frames;
-            _hints.Clear();
-            m.CalculateAIHints(0, pc, default, _hints);
-            if (_hints.ForbiddenZones.Count > 0)
-            {
-                ++s.Zones;
-                s.MaxZones = Math.Max(s.MaxZones, _hints.ForbiddenZones.Count);
-                foreach (var (shape, _, _) in _hints.ForbiddenZones)
-                    if (float.IsNaN(shape.Distance(pc.Position))) throw new ArithmeticException("Invalid zone distance");
-            }
-            if (_hints.PredictedDamage.Count > 0) ++s.Damage;
+            i.Module.Update();
+            Evaluate(i, pc);
         }
+    }
+
+    private void Evaluate(Instance i, Actor pc)
+    {
+        var m = i.Module;
+        if (m.StateMachine.ActiveState == null) return;
+        var s = i.Stats;
+        if (!i.Active) { i.Active = true; ++s.Active; }
+        s.Components = Math.Max(s.Components, m.Components.Count);
+        ++s.Frames;
+        _hints.Clear();
+        m.CalculateAIHints(0, pc, default, _hints);
+        if (_hints.ForbiddenZones.Count > 0)
+        {
+            ++s.Zones;
+            s.MaxZones = Math.Max(s.MaxZones, _hints.ForbiddenZones.Count);
+            foreach (var (shape, _, _) in _hints.ForbiddenZones)
+                if (float.IsNaN(shape.Distance(pc.Position))) throw new ArithmeticException("Invalid zone distance");
+        }
+        if (_hints.PredictedDamage.Count > 0) ++s.Damage;
     }
 
     public void Dispose()
     {
+        _manager?.Dispose();
+        _loaded.Clear();
         foreach (var entry in _modules.Values) entry.Module.Dispose();
         _modules.Clear();
     }

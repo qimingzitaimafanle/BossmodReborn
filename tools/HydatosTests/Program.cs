@@ -15,6 +15,7 @@ static void Run()
     BossMod.Service.Config.Initialize();
     StegodonTests.Run();
     MolechTests.Run();
+    PiasaTests.Run();
     FrostmaneTests.Run();
     DaphneTests.Run();
     KingGoldemarTests.Run();

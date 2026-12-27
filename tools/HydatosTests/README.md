@@ -16,6 +16,8 @@ The Stegodon checks cover all four charge variants, forward knockbacks, the Siph
 
 The Molech checks cover knockback shapes, orders, charge endpoints, overlapping Adulator swings, a final cast after boss death, cleanup and nearby Wings of Woe targeting. The Tristitia checks cover the Phuabo transition, partial casts, Shock Spikes, dispels, Meteor range and both Dualcast orders. A module error such as a duplicate component activation fails the test.
 
+The Piasa checks cover both Feathercut variants, plume selection from the cast position, escape before sleep, Wingbeat while asleep, Wind Unbound range and avoiding incidental hits on nearby Gastornis.
+
 The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate.
 
 The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.

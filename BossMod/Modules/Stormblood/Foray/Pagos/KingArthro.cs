@@ -17,23 +17,55 @@ public enum AID : uint
     HundredFists = 11629
 }
 
+public enum SID : uint
+{
+    HundredFists = 1594
+}
+
 sealed class BubbleShower(BossModule module) : Components.CastHint(module, (uint)AID.BubbleShower, "Avoid the bubbles!");
 sealed class PoisongaII(BossModule module) : Components.CastHint(module, (uint)AID.PoisongaII, "Poisonga II", true);
 sealed class Water(BossModule module) : Components.SingleTargetCast(module, (uint)AID.Water, "", AIHints.PredictedDamageType.None);
-sealed class HundredFists(BossModule module) : Components.CastHint(module, (uint)AID.HundredFists, "Hundred Fists", true);
+
+sealed class HundredFists(BossModule module) : Components.CastHint(module, (uint)AID.HundredFists, "Hundred Fists", true)
+{
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        base.AddGlobalHints(actor, hints);
+        if (!Active && Module.PrimaryActor.FindStatus(SID.HundredFists) is { } buff && buff.ExpireAt > WorldState.CurrentTime)
+        {
+            hints.Add($"Faster attacks ({(buff.ExpireAt - WorldState.CurrentTime).TotalSeconds:f1}s)");
+        }
+    }
+}
+
 // Attract 18 has a 30y cap, but only players inside the 5y circle are pulled.
 sealed class RiptidePull(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.Riptide, 30f, shape: new AOEShapeCircle(5f), kind: Kind.TowardsOrigin);
 
 sealed class Riptide(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Riptide, 5f)
 {
+    // Bubbles remain alive for several seconds after resolving Watery Grave.
+    private readonly HashSet<ulong> _spent = [];
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID is (uint)AID.Riptide or (uint)AID.WateryGrave)
+        {
+            _spent.Add(caster.InstanceID);
+        }
+    }
+
+    public override void OnActorDestroyed(Actor actor) => _spent.Remove(actor.InstanceID);
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         // Bubbles move before starting their short cast. Only the cast locks the impact point.
         foreach (var bubble in Module.Enemies((uint)OID.Bubble))
         {
-            if (!bubble.IsDead && bubble.CastInfo == null)
+            if (!bubble.IsDead && bubble.CastInfo == null && !_spent.Contains(bubble.InstanceID))
             {
                 Arena.Actor(bubble, Colors.Object, true);
+                Arena.ZoneCircleOutline(bubble.Position, 5f, Colors.Object);
             }
         }
     }

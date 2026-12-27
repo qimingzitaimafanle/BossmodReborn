@@ -1,0 +1,274 @@
+using BossMod;
+using BossMod.Components;
+using static Encounter;
+
+static partial class PyrosTests
+{
+    public static void Run()
+    {
+        Service.Config.Initialize();
+        (uint fate, uint oid)[] expected = [
+            (1388, 0x2491), (1389, 0x248E), (1390, 0x2489), (1391, 0x2487), (1392, 0x248A), (1393, 0x248B),
+            (1394, 0x248F), (1395, 0x2483), (1396, 0x2484), (1397, 0x2492), (1398, 0x248C), (1399, 0x2490),
+            (1400, 0x257B), (1400, 0x248D), (1401, 0x2485), (1402, 0x2493), (1403, 0x2488), (1404, 0x2486)
+        ];
+        var order = 1;
+        foreach (var (fate, oid) in expected)
+        {
+            using var e = new Encounter(oid);
+            var info = e.Module.Info!;
+            Check(info is { GroupType: BossModuleInfo.GroupType.EurekaNM, GroupID: 598 }
+                && info.NameID == fate && info.PrimaryActorOID == oid && info.SortOrder == order, $"Wrong registration for {oid:X}");
+            ++order;
+            e.AI();
+            Console.WriteLine($"{info.NameID} {info.ModuleType.Name} {e.Module.Components.Count} components");
+        }
+        Leucosia();
+        Flauros();
+        Sophist();
+        Graffiacane();
+        Askalaphos();
+        GrandDukeBatym();
+        Aetolus();
+        Lesath();
+        Eldthurs();
+        Iris();
+        LamebrixStrikebocks();
+        Dux();
+        WeepingWillow();
+        LumberJack();
+        Glaukopis();
+        YingYang();
+        Skoll();
+        Penthesilea();
+        Console.WriteLine("Pyros mechanism checks passed.");
+    }
+
+    private static void Dux()
+    {
+        using var e = new Encounter(0x2490);
+        var cloud = e.Spawn(0x256D, pos: new(0, 16));
+        e.Cast(13430, 3);
+        var unsafeStart = e.AI().ForbiddenZones.Single().shapeDistance;
+        Check(unsafeStart.Contains(new(0, 6)) && !unsafeStart.Contains(new(6, 0)), "Howl before clouds start casting");
+        e.Cast(13429, 3, cloud);
+        var kb = e.Knockback();
+        Check(kb is { Distance: 10, Kind: GenericKnockback.Kind.AwayFromOrigin } && kb.Shape!.Check(new(0, 17), default, default)
+            && !kb.Shape.Check(new(0, 19), default, default), "Howl range");
+        Check(e.Module.FindComponent<GenericKnockback>()!.DestinationUnsafe(0, e.Player, new(0, 16)), "Howl into cloud");
+        e.Finish();
+        e.Finish(cloud);
+        e.Cast(13431, 2.5f);
+        var spark = e.AOEs().Single();
+        Check(!spark.Check(new(0, 13)) && spark.Check(new(0, 15)) && !spark.Check(new(0, 31)), "Spark donut");
+    }
+
+    private static void WeepingWillow()
+    {
+        using var e = new Encounter(0x257B);
+        e.Cast(13530, 3.5f);
+        Check(e.AOEs().Single().Check(new(13, 0)) && !e.AOEs().Single().Check(new(0, -10)), "Rise and Fall");
+        e.Finish();
+        e.Cast(13531, 3.5f);
+        Check(e.AOEs().Single().Check(new(11, 0)) && !e.AOEs().Single().Check(new(13, 0)), "Arboreal Storm");
+        e.Finish();
+        e.Cast(13533, 2.8f, rotation: 180.Degrees());
+        Check(e.AOEs().Single().Check(new(0, -17)) && !e.AOEs().Single().Check(new(0, 8)), "Backhand Blow");
+        e.Finish();
+        e.Cast(13532, 3.5f, origin: new(16, 0));
+        Check(e.AOEs().Single().Check(new(11, 0)), "Acorn Bomb");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.AOEs().Length == 0 && e.Module.StateMachine.ActiveState == null, "Willow phase ends on death");
+        var jack = e.Spawn(0x248D);
+        e.World.Execute(new ActorState.OpCombat(jack.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.Manager.ActiveModule is { StateMachine.ActiveState: not null } next && next.PrimaryActor == jack
+            && next.Info!.NameID == e.Module.Info!.NameID, "Manager switches from willow to Jack");
+    }
+
+    private static void LumberJack()
+    {
+        using var e = new Encounter(0x248D);
+        var hints = new AIHints();
+        var boss = hints.RentEnemy(e.Boss.CharacterSpawnIndex, e.Boss, 0, false);
+        e.Status(1706, 50, target: e.Boss);
+        e.Module.CalculateAIHints(0, e.Player, default, hints);
+        Check(boss.ShouldBeDispelled, "Evasion Up");
+        e.Status(0, target: e.Boss);
+        boss.ShouldBeDispelled = false;
+        e.Module.CalculateAIHints(0, e.Player, default, hints);
+        Check(!boss.ShouldBeDispelled, "Evasion Up removed");
+        var helper = e.Spawn(0x2584);
+        e.Cast(13523, 4);
+        Check(e.AOEs().Length == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Bedrock Uplift visual");
+        e.Finish();
+        e.Cast(13500, 3, helper, origin: new(20, 0));
+        Check(e.AOEs().Single().Check(new(13, 0)) && !e.AOEs().Single().Check(new(11, 0)), "Bedrock Uplift helper");
+        e.Finish(helper);
+        e.Cast(13524, 4);
+        Check(e.AOEs().Single().Activation == e.World.FutureTime(8.1), "Orogeny lead time");
+        e.Finish();
+        Check(e.AOEs().Length == 0, "Interrupted Orogeny");
+        e.Cast(13524, 4);
+        e.Advance(4);
+        e.Hit(13524);
+        e.Finish();
+        e.Advance(1.1);
+        e.Cast(13503, 3, helper);
+        e.Cast(13507, 2.5f, origin: new(2, 0), rotation: 90.Degrees());
+        Check(e.AOEs().Length == 2 && e.Knockback() is { Kind: GenericKnockback.Kind.DirForward, Distance: 10 }, "Concurrent Rhino Wrecker");
+        e.Finish();
+        foreach (var (id, radius) in new[] { (13503u, 5), (13502u, 15), (13501u, 25) })
+        {
+            var wave = e.AOEs().Single();
+            Check(wave.Check(new(radius, 0)) && !wave.Check(new(radius + 6, 0))
+                && (radius == 5 ? wave.Check(default) : !wave.Check(new(radius - 6, 0))), $"Orogeny {id}");
+            e.Advance(3);
+            e.Hit(id, helper);
+            e.Finish(helper);
+            if (id > 13501)
+            {
+                Check(e.AOEs().Single().Activation == e.World.FutureTime(4.1), "Next ring timing");
+                e.Advance(1.1);
+                e.Cast(id - 1, 3, helper);
+            }
+        }
+        Check(e.AOEs().Length == 0, "Orogeny cleanup");
+        e.Cast(13504, 4, target: e.Player);
+        e.Hit(13504, target: e.Player);
+        e.Finish();
+        foreach (var delay in new[] { 2.1, 1.2, 1.2 })
+        {
+            var damage = e.AI().PredictedDamage.Single();
+            Check(damage.Players[0] && damage.Activation == e.World.FutureTime(delay), "Rhino Attack follow-up");
+            e.Advance(delay);
+            e.Hit(13505, target: e.Player);
+        }
+        Check(e.AI().PredictedDamage.Count == 0, "Rhino Attack cleanup");
+    }
+
+    private static void Glaukopis()
+    {
+        using var e = new Encounter(0x2485);
+        var daughter = e.Spawn(0x256B);
+        e.Cast(13414, 3);
+        Check(e.AOEs().Length == 0 && e.Module.CalculateGlobalHints(e.Player).Count != 0, "Edict is an order");
+        e.Finish();
+        e.Cast(13412, 4);
+        e.Cast(13417, 3, daughter, origin: new(10, 0));
+        Check(e.AI().ForbiddenZones.Count == 2, "Concurrent Break III");
+        e.Finish();
+        Check(e.AOEs().Single().Check(new(11, 0)), "Little Break III survives boss cast end");
+    }
+
+    private static void YingYang()
+    {
+        using var e = new Encounter(0x2493);
+        e.Status(1682, 60, target: e.Boss);
+        Check(e.Module.CalculateGlobalHints(e.Player).Single().Contains("in for"), "Sleeping Dark");
+        e.Status(1683, 60, target: e.Boss);
+        Check(e.Module.CalculateGlobalHints(e.Player).Single().Contains("out for"), "Sleeping Light");
+        e.Status(0, target: e.Boss);
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 0, "Both heads awake");
+        foreach (var (side, id) in new[] { (-1, 13322u), (1, 13323u) })
+        {
+            e.Cast(id, 4, rotation: (side * 75).Degrees());
+            var aoe = e.AOEs().Single();
+            Check(aoe.Check(new(side * 10, 0)) && !aoe.Check(new(-side * 10, 0)), $"Sadistic Attack {id}");
+            e.Finish();
+        }
+        e.Cast(13324, 6);
+        Check(e.AOEs().Single().Check(new(10, 0)) && !e.AOEs().Single().Check(new(16, 0)), "Ravening Shadow out");
+        e.Finish();
+        e.Cast(13325, 6);
+        Check(!e.AOEs().Single().Check(new(1, 0)) && e.AOEs().Single().Check(new(18, 0)), "Ravening Shadow in");
+    }
+
+    private static void Skoll()
+    {
+        using var e = new Encounter(0x2488);
+        e.Cast(14044, 3, origin: new(-15, 0));
+        Check(e.AOEs().Single().Check(new(-12, 0)) && !e.AOEs().Single().Check(new(0, 0)), "The Storm Within");
+        e.Finish();
+        e.Cast(14045, 3, origin: new(-15, 0));
+        var donut = e.AOEs().Single();
+        Check(!donut.Check(new(-12, 0)) && donut.Check(new(0, 0)), "Storm after jump");
+        e.Finish();
+        var ice = e.Spawn(0x25A4);
+        Check(e.AI().TemporaryObstacles.Count == 1, "Ball of Ice");
+        e.World.Execute(new ActorState.OpDead(ice.InstanceID, true));
+        Check(e.AI().TemporaryObstacles.Count == 0, "Ice death clears obstacle");
+        var helper = e.Spawn(0x25A7);
+        e.Hit(14057, helper, e.Player);
+        e.World.Execute(new ActorState.OpIcon(e.Player.InstanceID, 62, 0));
+        var stack = e.Module.FindComponent<GenericStackSpread>()!.Stacks;
+        Check(stack.Single().Target == e.Player && stack[0].Activation == e.World.FutureTime(5), "Mocking Howl icon");
+        e.Cast(14056, 2.3f, e.Spawn(0x25A5), origin: new(0, 6));
+        Check(e.AOEs().Length == 1 && stack.Count == 1, "Mocking Howl ground and stack");
+        e.Hit(14057, helper, e.Player);
+        Check(stack.Count == 0, "Mocking Howl resolved");
+        e.World.Execute(new ActorState.OpIcon(e.Player.InstanceID, 62, 0));
+        e.Advance(7);
+        Check(stack.Count == 0, "Missing stack effect");
+        e.Cast(14057, 5, helper, e.Player);
+        e.World.Execute(new ActorState.OpIcon(e.Player.InstanceID, 62, 0));
+        Check(stack.Count == 1, "Cast and icon do not double stack");
+        e.Finish(helper);
+        Check(stack.Count == 0, "Interrupted stack");
+    }
+
+    private static void Penthesilea()
+    {
+        using var e = new Encounter(0x2486);
+        var ember = e.Spawn(0x2551);
+        var other = e.Spawn(0x2551);
+        e.Cast(13284, 24, ember);
+        e.Cast(13285, 24, other);
+        e.Finish(ember);
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 1, "Mutation remains on second ember");
+        e.Finish(other);
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 0, "Both mutations cancelled");
+        e.Cast(13283, 3);
+        Check(e.AI().PredictedDamage.Single().Players[0], "Raging Inferno");
+        e.Finish();
+        var hints = new AIHints();
+        var bossTarget = hints.RentEnemy(e.Boss.CharacterSpawnIndex, e.Boss, 0, false);
+        var addTarget = hints.RentEnemy(ember.CharacterSpawnIndex, ember, 0, false);
+        hints.PotentialTargets.AddRange([bossTarget, addTarget]);
+        e.Module.CalculateAIHints(0, e.Player, default, hints);
+        Check(bossTarget.Priority == 1 && addTarget.Priority == 2, "Kill embers before boss");
+        bossTarget.Priority = AIHints.Enemy.PriorityInvincible;
+        addTarget.Priority = AIHints.Enemy.PriorityUndesirable;
+        e.Module.CalculateAIHints(0, e.Player, default, hints);
+        Check(bossTarget.Priority == AIHints.Enemy.PriorityInvincible && addTarget.Priority == AIHints.Enemy.PriorityUndesirable,
+            "Keep existing open world target exclusions");
+        e.Cast(13277, 5, target: e.Player);
+        var flares = e.Module.FindComponent<GenericStackSpread>()!.Spreads;
+        Check(flares.Single().Target == e.Player && flares[0].Radius == 8, "Dramatic Flare target");
+        var helpers = new[] { e.Spawn(0x2556), e.Spawn(0x2556), e.Spawn(0x2556) };
+        foreach (var h in helpers)
+            e.Cast(13279, 4.5f, h, origin: new(h.InstanceID, 0));
+        e.Finish();
+        Check(flares.Count == 0 && e.AOEs().Length == 3, "Flare resolves before ground circles");
+        e.Finish(helpers[1]);
+        Check(e.AOEs().All(a => a.ActorID != helpers[1].InstanceID) && e.AOEs().Length == 2, "Independent helper cleanup");
+        e.Finish(helpers[0]);
+        e.Finish(helpers[2]);
+        e.Cast(13278, 3, origin: new(15, 0));
+        var ring = e.AOEs().Single();
+        Check(!ring.Check(new(15, 0)) && ring.Check(new(0, 0)), "Convection at landing point");
+        e.Finish();
+        e.Cast(13288, 5, target: e.Player);
+        var kiss = e.Module.FindComponent<GenericBaitAway>()!;
+        Check(kiss.CurrentBaits.Single().Target == e.Player && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Thrown Kiss target");
+        e.Finish();
+        var missing = e.Spawn(0, ActorType.Player);
+        e.World.Execute(new ActorState.OpDestroy(missing.InstanceID));
+        e.Cast(13288, 5, target: missing);
+        Check(kiss.CurrentBaits.Count == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Thrown Kiss outside render range");
+        e.Finish();
+        e.Cast(13277, 5, target: missing);
+        Check(flares.Count == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Dramatic Flare outside render range");
+    }
+}

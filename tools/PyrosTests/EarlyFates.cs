@@ -243,6 +243,47 @@ static partial class PyrosTests
         e.Finish(helper);
         e.Cast(13878, 2.8f, rotation: 180.Degrees());
         Check(e.AOEs().Single().Check(new(0, -10)) && !e.AOEs().Single().Check(new(0, 10)), "Rear Molten Silk");
+        BirdEaters();
+    }
+
+    private static void BirdEaters()
+    {
+        using var e = new Encounter(0x2483);
+        var first = e.Spawn(0x24F4, pos: new(7, 0));
+        first.HitboxRadius = 2.4f;
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1395, default, 30, 0, 0, 0)));
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        var ai = e.AI();
+        Check(ai.ForbiddenZones.Count == 0 && ai.GoalZones.Sum(g => g(default)) < ai.GoalZones.Sum(g => g(new(-1, 0))),
+            "The bird eater hitbox counts toward incidental damage range without blocking escape");
+        e.World.Execute(new ActorState.OpAggroPlayer(first.InstanceID, true));
+        Check(e.AI().GoalZones.Count == 0, "No spacing penalty for an engaged bird eater");
+
+        var second = e.Spawn(0x24F4, pos: new(-5, 0));
+        e.Cast(13912, 3, first, origin: new(5, 0), rotation: -90.Degrees());
+        e.Cast(13912, 3, second, rotation: 90.Degrees());
+        var cone = e.AOEs().Single(a => a.ActorID == first.InstanceID);
+        Check(cone.Check(new(-7.3f, 0)) && !cone.Check(new(-7.5f, 0))
+            && cone.Check(new(0, 4.8f)) && !cone.Check(new(0, 5.4f)), "Deadly Thrust uses the cast direction, origin and 12.4y reach");
+        Check(e.AI().ForbiddenZones.Count(z => z.shapeDistance.Contains(default)) == 2, "Overlapping Deadly Thrusts");
+        e.Finish(first);
+        Check(e.AOEs().Single().ActorID == second.InstanceID, "Interrupted thrust clears independently");
+        e.Finish(second);
+
+        e.Cast(14035, 3, first, origin: new(1, 0));
+        var web = e.AOEs().Single();
+        Check(web.Check(new(2.9f, 17.3f)) && !web.Check(new(3.1f, 8)) && !web.Check(new(1, 17.5f)) && !web.Check(new(1, -1)),
+            "Silkscreen is a 17.4y by 4y rectangle starting at the cast location");
+        e.Cast(13881, 4, e.Spawn(0x25A0), origin: new(0, 21));
+        e.Cast(13875, 2);
+        ai = e.AI();
+        Check(ai.ForbiddenZones.Count == 3 && ai.PredictedDamage.Count == 1 &&
+            ai.ForbiddenZones.Single(z => z.activation == e.Knockback().Activation).shapeDistance.Contains(new(0, 3)),
+            "Silkscreen, Magma, and the projected Flying Press landing coexist");
+        e.Finish();
+        Check(e.AI().ForbiddenZones.Count == 2, "Silkscreen persists after Flying Press");
+        e.World.Execute(new ActorState.OpDestroy(first.InstanceID));
+        Check(e.AI().ForbiddenZones.Count == 1, "Removing a bird eater leaves the Magma cast intact");
     }
 
     private static void Eldthurs()

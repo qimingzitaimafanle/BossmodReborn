@@ -17,7 +17,18 @@ public enum AID : uint
 sealed class GlassPunch(BossModule module) : Components.SimpleAOEs(module, (uint)AID.GlassPunch, new AOEShapeCone(9.8f, 45f.Degrees()));
 sealed class GlassPunchKnockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.GlassPunch, 10f, shape: new AOEShapeCone(9.8f, 45f.Degrees()));
 sealed class Catapult(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Catapult, 6f);
-sealed class ButterflyFloat(BossModule module) : Components.SingleTargetCast(module, (uint)AID.ButterflyFloat, "Butterfly Float", AIHints.PredictedDamageType.None);
+
+sealed class ButterflyFloat(BossModule module) : Components.SingleTargetCast(module, (uint)AID.ButterflyFloat, "Butterfly Float", AIHints.PredictedDamageType.None)
+{
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (Active && Casters[0].CastInfo?.TargetID == actor.InstanceID)
+        {
+            hints.Add("Butterfly Float on you!");
+        }
+    }
+}
+
 sealed class RottingBandages(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RottingBandages, new AOEShapeCone(6f, 30f.Degrees()));
 
 sealed class TaximStates : PagosStates

@@ -23,11 +23,28 @@ public enum AID : uint
     HexEye = 11671 // gaze, paralysis
 }
 
+public enum SID : uint
+{
+    Prey = 562
+}
+
 sealed class InfernalFlamesTorch(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.InfernalFlames, (uint)AID.Torch], 25f);
 sealed class RedHot(BossModule module) : Components.Voidzone(module, 5f, static m => AliveActors(m, (uint)OID.FireDevil));
 sealed class Firestorm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Firestorm, 6f);
 sealed class FireWhirl(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FireWhirl, 8f);
-sealed class LiveCandle(BossModule module) : Components.CastHint(module, (uint)AID.LiveCandle, "Prey");
+
+sealed class LiveCandle(BossModule module) : Components.CastHint(module, (uint)AID.LiveCandle, "Prey")
+{
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if ((Active && Casters[0].CastInfo?.TargetID == actor.InstanceID)
+            || actor.FindStatus((uint)SID.Prey, Module.PrimaryActor.InstanceID)?.ExpireAt > WorldState.CurrentTime)
+        {
+            hints.Add("Live Candle on you!");
+        }
+    }
+}
+
 sealed class LivePyre(BossModule module) : Components.StackWithCastTargets(module, (uint)AID.LivePyre, 6f);
 sealed class DeathRay(BossModule module) : Components.SingleTargetCast(module, (uint)AID.DeathRay);
 sealed class HexEye : Components.CastGaze

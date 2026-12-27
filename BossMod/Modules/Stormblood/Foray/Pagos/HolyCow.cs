@@ -17,6 +17,11 @@ public enum AID : uint
     Advent = 11730 // Helper->location, after Apotheosis
 }
 
+public enum TetherID : uint
+{
+    ArcaneSphere = 1
+}
+
 sealed class BullCharge(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BullCharge, new AOEShapeRect(9.29f, 1.5f));
 sealed class ShrillShriek(BossModule module) : PagosRaidwide(module, 45.29f, [(uint)AID.ShrillShriek]);
 sealed class AncientHoly(BossModule module) : Components.CastHints(module, [(uint)AID.AncientHolyVisual, (uint)AID.AncientHoly], "Ancient Holy", true)
@@ -27,6 +32,18 @@ sealed class AncientHoly(BossModule module) : Components.CastHints(module, [(uin
         if (Module.Enemies((uint)OID.ArcaneSphere).Exists(static a => a.IsTargetable && !a.IsDead))
         {
             hints.Add("Kill the arcane spheres!");
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        var boss = Module.PrimaryActor;
+        foreach (var sphere in Module.Enemies((uint)OID.ArcaneSphere))
+        {
+            if (!sphere.IsDead && sphere.Tether.ID == (uint)TetherID.ArcaneSphere && sphere.Tether.Target == boss.InstanceID)
+            {
+                Arena.AddLine(sphere.Position, boss.Position, Colors.Danger);
+            }
         }
     }
 }

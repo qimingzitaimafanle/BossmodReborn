@@ -9,12 +9,44 @@ public enum OID : uint
 
 public enum AID : uint
 {
+    Jump = 11675, // untargeted relocation, followed by Snowcap
     Snowcap = 11676,
     SnowcapIgloo = 11677,
     WhiteDeath = 11678, // range 45+R, deep freeze
     Snowblind = 11679,
     SnowblindIgloo = 11680,
     BergyBit = 11681 // Helper->location
+}
+
+// The jump has no destination in the action event. Wait for the cast at the
+// new position before adding the circle.
+sealed class Jump(BossModule module) : BossComponent(module)
+{
+    private DateTime _until;
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (caster == Module.PrimaryActor && spell.Action.ID == (uint)AID.Jump)
+        {
+            _until = WorldState.FutureTime(2.5d);
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster == Module.PrimaryActor)
+        {
+            _until = default;
+        }
+    }
+
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (_until > WorldState.CurrentTime)
+        {
+            hints.Add("Snowcap after jump");
+        }
+    }
 }
 
 sealed class SnowcapSnowblind(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.Snowcap, (uint)AID.SnowcapIgloo, (uint)AID.Snowblind, (uint)AID.SnowblindIgloo], 12f);
@@ -26,6 +58,7 @@ sealed class KingIglooStates : PagosStates
     public KingIglooStates(BossModule module) : base(module)
     {
         NMPhase()
+            .ActivateOnEnter<Jump>()
             .ActivateOnEnter<SnowcapSnowblind>()
             .ActivateOnEnter<WhiteDeath>()
             .ActivateOnEnter<BergyBit>();

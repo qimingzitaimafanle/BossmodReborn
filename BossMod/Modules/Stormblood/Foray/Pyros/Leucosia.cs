@@ -119,11 +119,34 @@ sealed class MorbidMarch(BossModule module) : Components.GenericForcedMarch(modu
         }
     }
 
+    // On retreat the actor moves backward immediately, but the displayed facing takes about 0.5s to turn.
+    private WPos? RetreatDestination(Actor actor)
+    {
+        var step = actor.LastFrameMovement;
+        if (step == default || actor.FindStatus(SID.ForcedMarch) is not { Extra: 2 } status || status.ExpireAt <= WorldState.CurrentTime)
+        {
+            return null;
+        }
+        return actor.Position + step.Normalized() * (MovementSpeed * (float)(status.ExpireAt - WorldState.CurrentTime).TotalSeconds);
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        if (RetreatDestination(pc) is not { } end)
+        {
+            base.DrawArenaForeground(pcSlot, pc);
+            return;
+        }
+        Arena.ActorProjected(pc.Position, end, Angle.FromDirection(pc.LastFrameMovement), Colors.Danger);
+        Arena.AddLine(pc.Position, end);
+    }
+
     // Spouts hit during the march. Check the position at each snapshot, before the full 18y movement ends.
     public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
     {
         if (State.TryGetValue(actor.InstanceID, out var s))
         {
+            pos = RetreatDestination(actor) ?? pos;
             var start = s.PendingMoves.Count > 0 ? s.PendingMoves[0].activation : WorldState.CurrentTime;
             var dir = (pos - actor.Position).Normalized();
             foreach (ref readonly var aoe in _spouts.ActiveCasters)

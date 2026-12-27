@@ -29,6 +29,15 @@ static partial class PyrosTests
         e.Status(1257, 2.95, 2);
         Check(march.NumActiveForcedMarches == 1 && march.ForcedMovements(e.Player).Count == 1
             && e.AI().ForbiddenDirections.Count == 0, "Status replaces prediction even on refresh");
+        // The model still faces forward while the first retreat steps already move backward.
+        e.World.Execute(new ActorState.OpMove(e.Player.InstanceID, new(0, 0, -0.25f, 0)));
+        var hints = new BossComponent.TextHints();
+        march.AddHints(0, e.Player, hints);
+        Check(hints.Count == 0, "Retreat moves away from the forward spout during the turn");
+        e.Finish(helper);
+        e.Cast(13253, 2.3f, helper, origin: new(0, -14));
+        march.AddHints(0, e.Player, hints);
+        Check(hints.Count == 1, "Retreat into a spout is dangerous before the model turns");
         e.Status(0);
         e.Finish(helper);
         Check(!march.HasForcedMovements(e.Player), "March status loss");

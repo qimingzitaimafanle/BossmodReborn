@@ -20,6 +20,7 @@ static void Run()
     FrostmaneTests.Run();
     DaphneTests.Run();
     KingGoldemarTests.Run();
+    LeukeTests.Run();
     TristitiaTests.Run();
     ProvenanceWatcherTests.Run();
     OvniTests.Run();

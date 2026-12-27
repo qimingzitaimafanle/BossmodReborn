@@ -24,6 +24,7 @@ The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfind
 
 The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.
 
+The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 
 When checking local recordings separately, compare the player's active FATE with the boss's combat interval. Frostmane can be visible and casting while the player is outside the event. In that case the module should stay inactive and automatic hints should remain available.

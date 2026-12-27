@@ -11,6 +11,8 @@ public enum AID : uint
     AutoAttack = 15495, // Boss->player, no cast, single-target
     RipperClaw = 15336, // Boss->self, 3.5s cast, range 10 90-degree cone
     TailSmash = 15337, // Boss->self, 3.5s cast, range 12 90-degree cone
+    TailSwing = 15338, // Boss->self, 3.5s cast, range 8+R circle
+    HeadDown = 15339, // Boss->location, 3.5s cast, width 9 rect charge
     StoolPelt = 15345, // Boss->location, 3.0s cast, range 4 circle
     BuildUp = 15347, // Boss->self, 4.0s cast, applies Pure Muscle
     Bloodboil = 15340, // Boss->self, no cast, applies Damage Up
@@ -36,6 +38,7 @@ sealed class TailSmash(BossModule module) : Components.SimpleAOEs(module, (uint)
 sealed class HeavyTailSmash(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HeavyTailSmash, new AOEShapeCone(18f, 45f.Degrees()));
 
 sealed class StoolPelt(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StoolPelt, 4f);
+sealed class HeadDown(BossModule module) : Components.ChargeAOEs(module, (uint)AID.HeadDown, 4.5f, extraLengthFront: 0.05f);
 sealed class BrutalBeastCharge(BossModule module) : Components.ChargeAOEs(module, (uint)AID.BrutalBeastCharge, 7f);
 
 sealed class BuildUp(BossModule module) : Components.CastHint(module, (uint)AID.BuildUp, "Frostmane's attacks will hit harder and reach farther!")
@@ -61,7 +64,9 @@ sealed class BuildUp(BossModule module) : Components.CastHint(module, (uint)AID.
     }
 }
 
-sealed class HeavyTailSwing(BossModule module) : Components.GenericAOEs(module, (uint)AID.HeavyTailSwing)
+sealed class TailSwing(BossModule module) : TailSwingBase(module, AID.TailSwing, 8f);
+sealed class HeavyTailSwing(BossModule module) : TailSwingBase(module, AID.HeavyTailSwing, 12f);
+abstract class TailSwingBase(BossModule module, AID aid, float range) : Components.GenericAOEs(module, (uint)aid)
 {
     private AOEInstance[] _aoe = [];
 
@@ -72,7 +77,7 @@ sealed class HeavyTailSwing(BossModule module) : Components.GenericAOEs(module, 
         if (spell.Action.ID == WatchedAction)
         {
             // Build Up changes the hitbox after the module has already activated.
-            var circle = new AOEShapeCircle(12f + caster.HitboxRadius);
+            var circle = new AOEShapeCircle(range + caster.HitboxRadius);
             _aoe = [new(circle, spell.LocXZ, default, Module.CastFinishAt(spell), actorID: caster.InstanceID, shapeDistance: circle.Distance(spell.LocXZ, default))];
         }
     }
@@ -100,6 +105,8 @@ sealed class FrostmaneStates : StateMachineBuilder
             .ActivateOnEnter<StoolPelt>()
             .ActivateOnEnter<BuildUp>()
             .ActivateOnEnter<BrutalBeastCharge>()
+            .ActivateOnEnter<HeadDown>()
+            .ActivateOnEnter<TailSwing>()
             .ActivateOnEnter<HeavyTailSwing>()
             .ActivateOnEnter<HeavyTailSmash>()
             .ActivateOnEnter<CatchingClaws>()

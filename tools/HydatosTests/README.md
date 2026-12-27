@@ -12,6 +12,8 @@ Set `DALAMUD_HOME` to override the Dalamud SDK directory. Pass `-p:BmrDir=...` t
 
 The tests send synthetic world-state events through the built plugin's module manager. They check Frostmane's FATE entry and exit, mid-cast recovery, range changes, charge, target priorities and Northern Tiger attacks. They also check Gorpokkur casts alongside Daphne's mechanics, including interruption, party targeting and cleanup. A failed check exits with an exception. The tests need no game client, account, recordings or game data.
 
+The Frostmane checks distinguish the two charge widths and Tail Swing ranges. They cover diagonal ground targeting, mid-charge re-entry and cancellation on death.
+The Khalamari checks cover target-following lanes, the Xzomit knockback, Waterga III, approaching bubbles, the switch to a fixed Riptide pull, overlapping Watery Graves and cleanup after boss death.
 The Stegodon checks cover all four charge variants, forward knockbacks, the Siphon pull and instant Tusk Butt, nearby Primelephas casts and target tracking. Pathfinding checks exercise a soft preference for melee positions that keep nearby enemies out of splash range while preserving escape routes.
 
 The Molech checks cover knockback shapes, orders, charge endpoints, overlapping Adulator swings, a final cast after boss death, cleanup and nearby Wings of Woe targeting. The Tristitia checks cover the Phuabo transition, partial casts, Shock Spikes, dispels, Meteor range and both Dualcast orders. A module error such as a duplicate component activation fails the test.
@@ -22,6 +24,7 @@ The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfind
 
 The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.
 
+The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 
 When checking local recordings separately, compare the player's active FATE with the boss's combat interval. Frostmane can be visible and casting while the player is outside the event. In that case the module should stay inactive and automatic hints should remain available.

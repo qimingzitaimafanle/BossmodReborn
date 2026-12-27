@@ -34,6 +34,21 @@ static class FrostmaneTests
 
         e.Cast(boss, (uint)AID.TailSmash, 3.5f, new(3, 0), 180.Degrees());
         e.CheckArea(boss, 3.5f, [new(3, -11.9f), new(7, -4.1f)], [new(3, -12.1f), new(7, -3.9f), new(3, 5)]);
+        e.Stop(boss);
+        e.Cast(boss, (uint)AID.HeadDown, 3.5f, new(18, 0), 180.Degrees(), groundTarget: true);
+        e.CheckArea(boss, 3.5f, [new(18, 0), new(6, 4.4f), new(10, -4.4f)], [new(-1, 0), new(18.1f, 0), new(5, 4.6f)]);
+        e.Hit(boss, (uint)AID.HeadDown, e.Player);
+        e.Stop(boss);
+        e.CheckClear();
+        e.Cast(boss, (uint)AID.HeadDown, 3.5f, new(-12, 16), groundTarget: true);
+        e.Fate(0);
+        e.Fate(1416);
+        e.CheckArea(boss, 3.5f, [new(-12, 16), new(-6, 8)], [new(-13, 17), new(0, 10), new(10, 0)]);
+        e.Stop(boss);
+        e.Cast(boss, (uint)AID.TailSwing, 3.5f, new(2, 0));
+        e.CheckArea(boss, 3.5f, [new(2, 12.5f)], [new(2, 12.7f)]);
+        e.Stop(boss);
+        e.CheckClear();
         e.Cast(boss, (uint)AID.StoolPelt, 3, new(-10, 0), groundTarget: true);
         e.CheckArea(boss, 3, [new(-10, 3.9f)], [new(-10, 4.1f), default]);
         e.Stop(boss);
@@ -93,6 +108,22 @@ static class FrostmaneTests
         e.CheckClear();
         e.Combat(false);
         Check(e.Active == null, "Combat reset failed");
+        CheckInterruptedSwing();
         Console.WriteLine("Frostmane checks passed");
+    }
+
+    static void CheckInterruptedSwing()
+    {
+        using var e = new Encounter(0x2761, 8072, 1416, 4.6f);
+        e.Fate(1416);
+        e.Combat(true);
+        e.Cast(e.Boss, (uint)AID.TailSwing, 3.5f);
+        e.Advance(1);
+        var module = e.Module;
+        Check(e.Hints().ForbiddenZones.Count == 1, "Tail Swing missing during cast");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Stop(e.Boss);
+        e.Advance(0.1f);
+        Check(e.Active == null && module.Components.Count == 0, "Interrupted Tail Swing outlived Frostmane");
     }
 }

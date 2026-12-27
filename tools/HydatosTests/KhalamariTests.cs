@@ -10,6 +10,7 @@ static class KhalamariTests
         using var e = Start();
         Lanes(e);
         Bubbles(e);
+        XzomitPulls();
         Cleanup();
         Console.WriteLine("Khalamari checks passed");
     }
@@ -115,6 +116,55 @@ static class KhalamariTests
         e.Advance(1.7f);
         e.CheckClear();
     }
+    static void XzomitPulls()
+    {
+        using var e = Start();
+        var first = e.Spawn(0x26AB, 2, 8024);
+        var second = e.Spawn(0x26AB, 2, 8024);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        Move(e, first, new(5, -2));
+        Move(e, second, new(5, 2));
+        foreach (var mob in new[] { first, second })
+        {
+            e.World.Execute(new ActorState.OpCombat(mob.InstanceID, true));
+            e.World.Execute(new ActorState.OpTarget(mob.InstanceID, other.InstanceID));
+        }
+        Check(e.Hints().GoalZones.Count == 0, "Xzomits affected an out-of-combat player");
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        var hints = e.Hints(first, AIHints.Enemy.PriorityUndesirable);
+        var goal = hints.GoalZones.Single();
+        Check(hints.ForbiddenZones.Count == 0 && hints.FindEnemy(first)?.Priority == AIHints.Enemy.PriorityUndesirable &&
+            goal(default) == -0.5f && goal(new(-1.9f, -2)) < 0 && goal(new(-2.1f, -2)) == 0,
+            "Xzomit splash preference changed targeting, stacked or used the wrong radius");
+
+        hints.GoalZones.Add(AIHints.GoalSingleTarget(e.Boss.Position, 7));
+        var route = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(route.Destination is { } dst && dst.InCircle(e.Boss.Position, 7) &&
+            !AIHints.TargetInAOECircle(first, dst, 5) && !AIHints.TargetInAOECircle(second, dst, 5),
+            "No melee destination clear of both Xzomits");
+
+        e.Cast(e.Boss, (uint)AID.WatergaIII, 3, new(-5, 0), groundTarget: true);
+        var dodge = e.Hints();
+        Check(dodge.ForbiddenZones.Single().shapeDistance.Contains(default) && dodge.GoalZones.Count == 1,
+            "Xzomit preference replaced Waterga III");
+        dodge.AddForbiddenZone(new SDInvertedCircle(new(5, 0), 1.5f), e.World.FutureTime(3));
+        route = NavigationDecision.Build(new(), e.World.CurrentTime, dodge, e.Player);
+        Check(route.Destination is { } safe && safe.InCircle(new(5, 0), 1.5f) && !safe.InCircle(new(-5, 0), 8),
+            "Xzomit preference blocked the only escape");
+        e.Stop(e.Boss);
+
+        e.World.Execute(new ActorState.OpAggroPlayer(first.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(second.InstanceID, e.Player.InstanceID));
+        Check(e.Hints().GoalZones.Count == 0, "Already engaged Xzomits still affected positioning");
+        e.World.Execute(new ActorState.OpAggroPlayer(first.InstanceID, false));
+        var bubble = Bubble(e);
+        e.Cast(bubble, (uint)AID.Riptide, 1, new(2, 0));
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Combat(false);
+        Check(e.Hints().GoalZones.Count == 0 && e.Hints().ForbiddenZones.Count == 1,
+            "Khalamari's death should leave only the bubble hazard");
+    }
+
     static void Cleanup()
     {
         foreach (var exit in new[] { "idle", "despawn", "switch", "timeout" })

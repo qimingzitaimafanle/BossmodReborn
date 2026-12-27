@@ -32,85 +32,8 @@ sealed class HeatGazeDonut(BossModule module) : Components.SimpleAOEs(module, (u
 sealed class HeatGazeAddDonut(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HeatGazeAddDonut, new AOEShapeDonut(5f, 10f));
 
 // SimpleAOEs uses the cast location. A moving Valking can still be over 2y from it at cast start.
-sealed class RagingAxe(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RagingAxe, new AOEShapeCone(4.5f, 45f.Degrees()))
-{
-    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
-    {
-        if (caster is { OID: (uint)OID.Valking, FateID: 0, IsDead: false } && !spell.EventHappened)
-        {
-            base.OnCastStarted(caster, spell);
-        }
-    }
-}
-
-sealed class Valkings(BossModule module) : BossComponent(module)
-{
-    // Reprisal and the paladin's point-blank attacks reach 5y from the player to the enemy hitbox.
-    private const float SplashRange = 5f;
-
-    private bool FightingHere(Actor actor) => actor.InCombat && !actor.IsDeadOrDestroyed && WorldState.Client.ActiveFate.ID == Module.Info?.NameID;
-    private static bool Nearby(Actor mob, Actor actor) => mob.FateID == 0 && mob.IsTargetable && !mob.IsAlly && !mob.IsDeadOrDestroyed
-        && !mob.PendingDead && Math.Abs(mob.PosRot.Y - actor.PosRot.Y) <= 12f && mob.Position.InCircle(actor.Position, 20f);
-
-    // A Valking already fighting another group can still be clipped by our attacks.
-    private bool Unengaged(Actor mob) => !mob.AggroPlayer && Raid.FindSlot(mob.TargetID) < 0;
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        if (!FightingHere(actor))
-        {
-            return;
-        }
-
-        var dodging = hints.ForbiddenZones.Exists(z => z.shapeDistance.Contains(actor.Position));
-        foreach (var mob in Module.Enemies((uint)OID.Valking))
-        {
-            if (Nearby(mob, actor) && Unengaged(mob))
-            {
-                // Prefer clear landing spots without removing any escape route. Use a snapshot for async pathfinding.
-                hints.GoalZones.Add(AIHints.GoalSingleTarget(mob.Position, SplashRange + mob.HitboxRadius, -0.5f));
-                if (dodging)
-                {
-                    // One pull was first observed at 9.7y. This is a tie-breaker, not a detection radius.
-                    hints.GoalZones.Add(AIHints.GoalSingleTarget(mob.Position, 10f, -0.1f));
-                }
-            }
-        }
-    }
-
-    public override void AddHints(int slot, Actor actor, TextHints hints)
-    {
-        if (!FightingHere(actor))
-        {
-            return;
-        }
-
-        var attacking = 0;
-        var splash = false;
-        foreach (var mob in Module.Enemies((uint)OID.Valking))
-        {
-            if (Nearby(mob, actor))
-            {
-                if (mob.InCombat && mob.TargetID == actor.InstanceID)
-                {
-                    ++attacking;
-                }
-                else if (Unengaged(mob) && AIHints.TargetInAOECircle(mob, actor.Position, SplashRange))
-                {
-                    splash = true;
-                }
-            }
-        }
-        if (splash)
-        {
-            hints.Add("Avoid hitting nearby Valkings with AOEs!");
-        }
-        if (attacking > 0)
-        {
-            hints.Add($"Valkings targeting you: {attacking} - mitigate!");
-        }
-    }
-}
+sealed class RagingAxe(BossModule module) : TriggerAOE(module, (uint)OID.Valking, (uint)AID.RagingAxe, new AOEShapeCone(4.5f, 45f.Degrees()));
+sealed class Valkings(BossModule module) : AvoidPulls(module, (uint)OID.Valking, "Valkings");
 
 sealed class Tag(BossModule module) : Components.CastHint(module, (uint)AID.Tag, "Marked player should kite the boss")
 {
@@ -163,7 +86,7 @@ sealed class Slapstick(BossModule module) : Components.RaidwideInstant(module, (
     }
 }
 
-sealed class GraffiacaneStates : StateMachineBuilder
+sealed class GraffiacaneStates : PyrosAddStates
 {
     public GraffiacaneStates(BossModule module) : base(module)
     {
@@ -177,19 +100,12 @@ sealed class GraffiacaneStates : StateMachineBuilder
             .ActivateOnEnter<RagingAxe>()
             .ActivateOnEnter<Valkings>();
 
-        // Graffi and Acane can finish their casts after Graffiacane dies. Rebuild only the
-        // outstanding hazards, then immediately return control to generic avoidance.
-        SimplePhase(1u, id => SimpleState(id, 3f, "Heat Gaze"), "Lingering Heat Gaze")
+        LingeringCasts(3.6f)
             .ActivateOnEnter<HeatGazeSmallCone>()
             .ActivateOnEnter<HeatGazeAddDonut>()
-            .ActivateOnEnter<RagingAxe>()
-            .Raw.Update = () => Module.StateMachine.TimeSincePhaseEnter >= 3.5f
-                || Module.FindComponent<HeatGazeSmallCone>()!.Casters.Count == 0 && Module.FindComponent<HeatGazeAddDonut>()!.Casters.Count == 0;
+            .ActivateOnEnter<RagingAxe>();
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 598, NameID = 1391, SortOrder = 4)]
-public sealed class Graffiacane(WorldState ws, Actor primary) : PyrosNM(ws, primary)
-{
-    public override bool CheckReset() => StateMachine.ActivePhaseIndex == 0 && base.CheckReset();
-}
+public sealed class Graffiacane(WorldState ws, Actor primary) : PyrosNM(ws, primary);

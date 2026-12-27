@@ -5,7 +5,8 @@ public enum OID : uint
     Boss = 0x2490, // R6
     Helper = 0x256C,
     Thundercloud = 0x256D,
-    Thunderball = 0x256E
+    Thunderball = 0x256E,
+    MatangaCastaway = 0x2500 // R2.47, non-FATE
 }
 
 public enum AID : uint
@@ -16,7 +17,8 @@ public enum AID : uint
     PlasmaDrop = 13432, // Helper->location, 5.0s, 30y falloff
     Shock = 13433, // Thunderball->self, 3.0s
     LightningBolt = 13434, // Helper->location, 3.0s
-    Rake = 13435 // Boss->player, 3.5s, 6+R, untelegraphed cleave
+    Rake = 13435, // Boss->player, 3.5s, 6+R, untelegraphed cleave
+    BarbarousScream = 13983 // MatangaCastaway->self, 3.0s
 }
 
 sealed class SpindlyFinger(BossModule module) : Components.SimpleAOEs(module, (uint)AID.SpindlyFinger, 8f);
@@ -51,7 +53,10 @@ sealed class Howl(BossModule module) : KnockbackIntoCircles(module, (uint)AID.Ho
     }
 }
 
-sealed class DuxStates : StateMachineBuilder
+sealed class BarbarousScream(BossModule module) : TriggerAOE(module, (uint)OID.MatangaCastaway, (uint)AID.BarbarousScream, new AOEShapeCircle(7f));
+sealed class Castaways(BossModule module) : AvoidPulls(module, (uint)OID.MatangaCastaway, "Matanga castaways");
+
+sealed class DuxStates : PyrosAddStates
 {
     public DuxStates(BossModule module) : base(module)
     {
@@ -62,7 +67,12 @@ sealed class DuxStates : StateMachineBuilder
             .ActivateOnEnter<Shock>()
             .ActivateOnEnter<LightningBolt>()
             .ActivateOnEnter<Rake>()
-            .ActivateOnEnter<Howl>();
+            .ActivateOnEnter<Howl>()
+            .ActivateOnEnter<BarbarousScream>()
+            .ActivateOnEnter<Castaways>();
+
+        LingeringCasts(3f)
+            .ActivateOnEnter<BarbarousScream>();
     }
 }
 

@@ -65,6 +65,20 @@ static partial class PyrosTests
         e.Cast(13731, 3, add, origin: new(-12, 0));
         e.Finish();
         Check(e.AOEs().Single().Check(new(-7, 0)), "Audience ground circle");
+        var second = e.Spawn(0x2595);
+        e.Cast(13729, 3, second, rotation: 90.Degrees());
+        e.Cast(13728, 4);
+        var finish = e.World.FutureTime(3);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.25);
+        Check(e.AI().PredictedDamage.Count == 0 && e.AOEs().Length == 2 && e.AOEs().All(a => a.Activation == finish),
+            "Fireball and Head Down keep their deadlines, the dead boss's Bone Shaker is dropped");
+        e.World.Execute(new ActorState.OpDead(add.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.AOEs().Single().Check(new(10, 0)), "Dead Audience drops only its own lingering cast");
+        e.Hit(13729, second);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Resolved casts cannot keep Sophist active even if the cast bar remains");
     }
 
     private static void Graffiacane()
@@ -195,9 +209,22 @@ static partial class PyrosTests
     {
         using var e = new Encounter(0x248F);
         e.Cast(13843, 8, target: e.Player);
-        e.Cast(13836, 5, e.Spawn(0x259C, pos: new(0, 15)));
+        var cloud = e.Spawn(0x259C, pos: new(0, 15));
+        e.Cast(13836, 5, cloud);
         Check(e.Module.FindComponent<GenericStackSpread>()!.Stacks.Single().Radius == 6
             && e.AOEs().Single().Check(new(0, 8)), "Levinspitter stack and Thunderhead");
+        var other = e.Spawn(0x259C, pos: new(0, -15));
+        e.Cast(13836, 5, other);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(1);
+        Check(e.AI().ForbiddenZones.Count == 2 && e.Module.FindComponent<GenericStackSpread>() == null,
+            "Only Thunderheads linger after Aetolus dies");
+        e.Finish(cloud);
+        e.Advance(0.2);
+        Check(e.AOEs().Single().ActorID == other.InstanceID, "Independent Thunderhead cancellation");
+        e.World.Execute(new ActorState.OpDestroy(other.InstanceID));
+        e.Advance(0.2);
+        Check(e.Module.StateMachine.ActiveState == null, "Last Thunderhead despawn ends the phase");
     }
 
     private static void Lesath()
@@ -247,6 +274,14 @@ static partial class PyrosTests
         e.Cast(13656, 2, e.Spawn(0x2590, pos: new(-5, 0)), origin: new(14, 0));
         var charge = e.AOEs().Single();
         Check(charge.Check(new(13, 0)) && !charge.Check(new(15, 0)) && !charge.Check(new(0, 3)), "Rainbow Drop charge endpoint");
+        var swallow = e.Spawn(0x24FA);
+        swallow.HitboxRadius = 2;
+        e.Cast(13921, 3, swallow, rotation: 90.Degrees());
+        var jet = e.AOEs().Single(a => a.ActorID == swallow.InstanceID);
+        Check(jet.Check(new(14.9f, 2.9f)) && !jet.Check(new(15.1f, 0)) && !jet.Check(new(8, 3.1f)) && !jet.Check(new(-1, 0)),
+            "Northern swallow Hydrocannon is a 15x6 rectangle independent of hitbox size");
+        e.Finish(swallow);
+        Check(e.AOEs().Length == 1, "Swallow interruption keeps the NM charge");
     }
 
     private static void LamebrixStrikebocks()
@@ -273,5 +308,33 @@ static partial class PyrosTests
         e.Hit(6841, helper);
         e.Finish();
         Check(e.AOEs().Length == 0, "Plannyplot interruption");
+        var mob = e.Spawn(0x24FC, pos: new(8.6f, 0));
+        mob.HitboxRadius = 3.7f;
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1398, default, 30, 0, 0, 0)));
+        Check(e.AI().GoalZones.Sum(g => g(default)) < 0 && e.AI().ForbiddenZones.Count == 0, "Large escapee hitbox extends splash risk");
+        mob.FateID = 1398;
+        e.Cast(13923, 3, mob);
+        Check(e.AOEs().Length == 0 && e.AI().GoalZones.Count == 0, "Ignore a different FATE assignment");
+        e.Finish(mob);
+        mob.FateID = 0;
+        e.Cast(13923, 3, mob, origin: new(-6, -1));
+        Check(e.AOEs().Single().Check(new(-6, 3.9f)) && !e.AOEs().Single().Check(new(-6, 4.1f)),
+            "Thunder III uses the ground target and 5y radius");
+        e.Finish(mob);
+        var drill = e.Spawn(0x2587);
+        var bomb = e.Spawn(0x2587);
+        e.Cast(13544, 3, drill);
+        e.Advance(2.5);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        e.Cast(13545, 3, bomb, origin: new(0, 7));
+        e.Finish(drill);
+        e.Advance(0.5);
+        Check(e.AOEs().Single().ActorID == bomb.InstanceID && e.AI().GoalZones.Count == 0,
+            "Late Bomb Spread overlaps Drill Cannons after boss death without extending pull avoidance");
+        e.Finish(bomb);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Vangob casts completed");
     }
 }

@@ -23,7 +23,7 @@ sealed class TailSwipe(BossModule module) : Components.SimpleAOEs(module, (uint)
 sealed class MoldyGale(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MoldyGale, new AOEShapeRect(44f, 2.5f));
 sealed class Levinspitter(BossModule module) : Components.StackWithCastTargets(module, (uint)AID.Levinspitter, 6f);
 
-sealed class AetolusStates : StateMachineBuilder
+sealed class AetolusStates : PyrosAddStates
 {
     public AetolusStates(BossModule module) : base(module)
     {
@@ -34,6 +34,9 @@ sealed class AetolusStates : StateMachineBuilder
             .ActivateOnEnter<TailSwipe>()
             .ActivateOnEnter<MoldyGale>()
             .ActivateOnEnter<Levinspitter>();
+
+        LingeringCasts(5f)
+            .ActivateOnEnter<LightningBolt>();
     }
 }
 

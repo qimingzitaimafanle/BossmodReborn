@@ -64,6 +64,20 @@ static partial class PyrosTests
         e.Cast(13431, 2.5f);
         var spark = e.AOEs().Single();
         Check(!spark.Check(new(0, 13)) && spark.Check(new(0, 15)) && !spark.Check(new(0, 31)), "Spark donut");
+        var matanga = e.Spawn(0x2500, pos: new(7.3f, 0));
+        matanga.HitboxRadius = 2.47f;
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1399, default, 30, 0, 0, 0)));
+        Check(e.AI().GoalZones.Sum(g => g(default)) < 0, "Matanga hitbox overlaps point-blank attacks");
+        e.Cast(13983, 3, matanga, origin: new(7, 0));
+        Check(e.AI().ForbiddenZones.Count == 2, "Barbarous Scream and Spark coexist");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        var scream = e.AOEs().Single();
+        Check(scream.Check(new(0.1f, 0)) && !scream.Check(new(-0.1f, 0)), "Pending Barbarous Scream lasts beyond Dux");
+        e.Finish(matanga);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Return to automatic cast detection immediately");
     }
 
     private static void WeepingWillow()

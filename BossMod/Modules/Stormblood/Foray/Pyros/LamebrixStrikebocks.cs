@@ -4,7 +4,8 @@ public enum OID : uint
 {
     Boss = 0x248C, // R1.75
     Helper = 0x2586,
-    Vangob = 0x2587 // R2.1
+    Vangob = 0x2587, // R2.1
+    IlluminatiEscapee = 0x24FC // R3.7, non-FATE
 }
 
 public enum AID : uint
@@ -19,7 +20,8 @@ public enum AID : uint
     Plannyplot = 13541, // Boss->self, 4.0s
     DrillCannons = 13544, // Vangob->self, 3.0s
     BombSpread = 13545, // Vangob->location, 3.0s
-    NeedleBurst = 13546 // Vangob->self, 3.0s
+    NeedleBurst = 13546, // Vangob->self, 3.0s
+    ThunderIII = 13923 // IlluminatiEscapee->location, 3.0s or 3.6s
 }
 
 sealed class GobswayRumblerocks(BossModule module) : Components.RaidwideCast(module, (uint)AID.GobswayRumblerocks);
@@ -88,7 +90,10 @@ sealed class PlannyplotKB(BossModule module) : Components.GenericKnockback(modul
     }
 }
 
-sealed class LamebrixStrikebocksStates : StateMachineBuilder
+sealed class ThunderIII(BossModule module) : TriggerAOE(module, (uint)OID.IlluminatiEscapee, (uint)AID.ThunderIII, new AOEShapeCircle(5f));
+sealed class Escapees(BossModule module) : AvoidPulls(module, (uint)OID.IlluminatiEscapee, "Illuminati escapees");
+
+sealed class LamebrixStrikebocksStates : PyrosAddStates
 {
     public LamebrixStrikebocksStates(BossModule module) : base(module)
     {
@@ -101,7 +106,15 @@ sealed class LamebrixStrikebocksStates : StateMachineBuilder
             .ActivateOnEnter<NeedleBurst>()
             .ActivateOnEnter<Vangob>()
             .ActivateOnEnter<Plannyplot>()
-            .ActivateOnEnter<PlannyplotKB>();
+            .ActivateOnEnter<PlannyplotKB>()
+            .ActivateOnEnter<ThunderIII>()
+            .ActivateOnEnter<Escapees>();
+
+        LingeringCasts(3.6f)
+            .ActivateOnEnter<DrillCannons>()
+            .ActivateOnEnter<BombSpread>()
+            .ActivateOnEnter<NeedleBurst>()
+            .ActivateOnEnter<ThunderIII>();
     }
 }
 

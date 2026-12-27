@@ -91,11 +91,6 @@ abstract class DuelStates(BossModule module) : StateMachineBuilder(module)
     }
 }
 
-public abstract class DuelModule(WorldState ws, Actor primary) : PyrosNM(ws, primary)
-{
-    public override bool CheckReset() => StateMachine.ActivePhaseIndex == 0 && base.CheckReset();
-}
-
 // The willow dies before Jack spawns. Register both stages so a late arrival can start with either actor.
 sealed class RiseAndFall(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RiseAndFall, new AOEShapeCone(14f, 135f.Degrees()));
 sealed class ArborealStorm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ArborealStorm, 12f);
@@ -117,7 +112,7 @@ sealed class WeepingWillowStates : DuelStates
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 598, NameID = 1400, PrimaryActorOID = (uint)OID.WeepingWillow, SortOrder = 13)]
-public sealed class WeepingWillow(WorldState ws, Actor primary) : DuelModule(ws, primary);
+public sealed class WeepingWillow(WorldState ws, Actor primary) : PyrosNM(ws, primary);
 
 sealed class Subsidence(BossModule module) : Components.RaidwideCast(module, (uint)AID.Subsidence);
 sealed class BedrockUplift(BossModule module) : Components.CastHint(module, (uint)AID.BedrockUplift, "Watch for ground circles");
@@ -237,4 +232,4 @@ sealed class LumberJackStates : DuelStates
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 598, NameID = 1400, SortOrder = 14)]
-public sealed class LumberJack(WorldState ws, Actor primary) : DuelModule(ws, primary);
+public sealed class LumberJack(WorldState ws, Actor primary) : PyrosNM(ws, primary);

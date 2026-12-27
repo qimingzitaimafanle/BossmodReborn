@@ -4,7 +4,8 @@ public enum OID : uint
 {
     Boss = 0x2492, // R6
     Tear = 0x258F, // R2.4
-    RainbowDrop = 0x2590
+    RainbowDrop = 0x2590,
+    NorthernSwallow = 0x24FA // R2, non-FATE
 }
 
 public enum AID : uint
@@ -16,7 +17,8 @@ public enum AID : uint
     Hydrowave = 13654, // Boss->adds, 3.0s, orders adds to attack
     Hydroburst = 13655, // Tear->self, 2.0s
     LightningBolt = 13656, // RainbowDrop->target, 2.0s, variable length
-    BodySlam = 13657 // Boss->location, 4.0s
+    BodySlam = 13657, // Boss->location, 4.0s
+    SwallowHydrocannon = 13921 // NorthernSwallow->self, 3.0s, type 12
 }
 
 sealed class Hydrocannon(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Hydrocannon, new AOEShapeRect(28f, 3f));
@@ -28,6 +30,8 @@ sealed class Hydrowave(BossModule module) : Components.CastHint(module, (uint)AI
 sealed class Hydroburst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Hydroburst, 10.4f);
 sealed class LightningBolt(BossModule module) : Components.ChargeAOEs(module, (uint)AID.LightningBolt, 2f);
 sealed class BodySlam(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BodySlam, 10f);
+
+sealed class SwallowHydrocannon(BossModule module) : TriggerAOE(module, (uint)OID.NorthernSwallow, (uint)AID.SwallowHydrocannon, new AOEShapeRect(15f, 3f));
 
 sealed class IrisStates : StateMachineBuilder
 {
@@ -41,7 +45,8 @@ sealed class IrisStates : StateMachineBuilder
             .ActivateOnEnter<Hydrowave>()
             .ActivateOnEnter<Hydroburst>()
             .ActivateOnEnter<LightningBolt>()
-            .ActivateOnEnter<BodySlam>();
+            .ActivateOnEnter<BodySlam>()
+            .ActivateOnEnter<SwallowHydrocannon>();
     }
 }
 

@@ -29,7 +29,7 @@ sealed class TailSmash(BossModule module) : Components.SimpleAOEs(module, (uint)
 sealed class VoidCall(BossModule module) : Components.CastHint(module, (uint)AID.VoidCall, "Adds spawning");
 sealed class Audience(BossModule module) : PyrosAdds(module, [(uint)OID.Audience]);
 
-sealed class SophistStates : StateMachineBuilder
+sealed class SophistStates : PyrosAddStates
 {
     public SophistStates(BossModule module) : base(module)
     {
@@ -43,6 +43,11 @@ sealed class SophistStates : StateMachineBuilder
             .ActivateOnEnter<TailSmash>()
             .ActivateOnEnter<VoidCall>()
             .ActivateOnEnter<Audience>();
+
+        LingeringCasts(3f)
+            .ActivateOnEnter<HeadDown>()
+            .ActivateOnEnter<OilBreath>()
+            .ActivateOnEnter<Fireball>();
     }
 }
 

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DalamudDir Condition="'$(DalamudDir)' == ''">$(APPDATA)\XIVLauncher\addon\Hooks\dev</DalamudDir>
+    <BmrDir Condition="'$(BmrDir)' == ''">$(APPDATA)\XIVLauncher\installedPlugins\BossModReborn\7.5.8.21</BmrDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BossModReborn" HintPath="$(BmrDir)\BossModReborn.dll" />
+    <Reference Include="RebornMaterial" HintPath="$(BmrDir)\RebornMaterial.dll" />
+    <Reference Include="Lumina" HintPath="$(DalamudDir)\Lumina.dll" />
+    <Reference Include="Lumina.Excel" HintPath="$(DalamudDir)\Lumina.Excel.dll" />
+  </ItemGroup>
+</Project>

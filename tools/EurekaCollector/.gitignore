@@ -1,0 +1,10 @@
+bin/
+obj/
+*.log
+*.zip
+*.7z
+*.json
+*.bmr
+samples/
+.eureka-data
+*.tmp

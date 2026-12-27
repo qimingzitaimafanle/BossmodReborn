@@ -26,6 +26,7 @@ The Provenance Watcher checks cover entering during flight, escaping three lanes
 
 The Daphne checks exercise Spellwind and gaze range, concurrent tentacles and cross attacks, delayed Netherwater resolution for a solo player, unreachable or unsafe stack targets and ambient enemies.
 The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.
+The Barong checks cover cast directions and bounds, Pyroclastic Surge and its optional instant repeat, cleansable Burns, auto-attack retaliation and a Lava Dome escape past untargetable fires. They also check late entry, individual fire removal and cancellation on death.
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 
 Personal Ion Shower checks include the available run distance before stun, nearby players outside the party, competing melee goals, overlapping hazards, the FATE boundary and cleanup.

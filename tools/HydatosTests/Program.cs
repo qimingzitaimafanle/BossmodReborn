@@ -21,6 +21,7 @@ static void Run()
     DaphneTests.Run();
     KingGoldemarTests.Run();
     LeukeTests.Run();
+    BarongTests.Run();
     TristitiaTests.Run();
     ProvenanceWatcherTests.Run();
     OvniTests.Run();

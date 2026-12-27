@@ -12,6 +12,7 @@ Set `DALAMUD_HOME` to override the Dalamud SDK directory. Pass `-p:BmrDir=...` t
 
 The tests send synthetic world-state events through the built plugin's module manager. They check Frostmane's FATE entry and exit, mid-cast recovery, range changes, charge, target priorities and Northern Tiger attacks. They also check Gorpokkur casts alongside Daphne's mechanics, including interruption, party targeting and cleanup. A failed check exits with an exception. The tests need no game client, account, recordings or game data.
 
+The Khalamari checks cover target-following lanes, the Xzomit knockback, Waterga III, approaching bubbles, the switch to a fixed Riptide pull, overlapping Watery Graves and cleanup after boss death.
 The Stegodon checks cover all four charge variants, forward knockbacks, the Siphon pull and instant Tusk Butt, nearby Primelephas casts and target tracking. Pathfinding checks exercise a soft preference for melee positions that keep nearby enemies out of splash range while preserving escape routes.
 
 The Molech checks cover knockback shapes, orders, charge endpoints, overlapping Adulator swings, a final cast after boss death, cleanup and nearby Wings of Woe targeting. The Tristitia checks cover the Phuabo transition, partial casts, Shock Spikes, dispels, Meteor range and both Dualcast orders. A module error such as a duplicate component activation fails the test.

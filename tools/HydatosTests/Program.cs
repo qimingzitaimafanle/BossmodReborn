@@ -13,6 +13,7 @@ Run();
 static void Run()
 {
     BossMod.Service.Config.Initialize();
+    KhalamariTests.Run();
     StegodonTests.Run();
     MolechTests.Run();
     PiasaTests.Run();

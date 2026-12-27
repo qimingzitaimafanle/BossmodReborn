@@ -16,8 +16,8 @@ public enum AID : uint
     Fluorescence = 14789, // Boss->self, 3.0s cast, single-target
     PullOfTheVoid = 14782, // Boss->self, 3.0s cast, range 30 circle
     Megastorm = 14784, // Boss->self, 5.0s cast, range ?-40 donut
-    IonShower = 14787, // Boss->player, 5.0s cast, single-target
-    IonStorm = 14788, // Boss->players, no cast, range 20 circle
+    IonShower = 14787, // Boss->player, 5.0s cast, single-target damage, stun and Prey
+    IonStorm = 14788, // Boss->player, no cast, three range 20 circles on the marked player
     VitriolicBarrage = 14790, // Boss->self, 4.0s cast, range 25+R circle
     ConcussiveOscillation = 14783, // Boss->self, 5.0s cast, range 24 circle
     StraightPunch = 15430, // UnfoundOgre->player, no cast, single-target
@@ -31,58 +31,171 @@ public enum IconID : uint
 
 public enum SID : uint
 {
-    DamageUp = 1766 // Boss->Boss, extra=0x1
+    DamageUp = 1766, // Boss->Boss, extra=0x1
+    Prey = 562 // Boss->player, 12s
 }
 
 class PullOfTheVoid(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.PullOfTheVoid, 30f, shape: new AOEShapeCircle(30f), kind: Kind.TowardsOrigin, minDistanceBetweenHitboxes: true);
 class Megastorm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Megastorm, new AOEShapeDonut(5f, 40f));
 class ConcussiveOscillation(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ConcussiveOscillation, 24f);
-class VitriolicBarrage(BossModule module) : Components.RaidwideCast(module, (uint)AID.VitriolicBarrage);
+class VitriolicBarrage(BossModule module) : Components.RaidwideCast(module, (uint)AID.VitriolicBarrage)
+{
+    // A type 5 circle includes the caster's hitbox. Party members may be elsewhere on the island.
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        foreach (var caster in Casters)
+        {
+            if (caster.CastInfo is { } spell)
+            {
+                var targets = Raid.WithSlot().MaskInRadius(spell.LocXZ, 25f + caster.HitboxRadius);
+                if (targets != default)
+                {
+                    hints.AddPredictedDamage(targets, Module.CastFinishAt(spell));
+                }
+            }
+        }
+    }
+}
 class RockHard(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RockHard, 8);
 class TorrentialTorment(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TorrentialTorment, new AOEShapeCone(56f, 22.5f.Degrees()));
-class Fluorescence(BossModule module) : Components.Dispel(module, (uint)SID.DamageUp);
+class Fluorescence(BossModule module) : Components.Dispel(module, (uint)SID.DamageUp, (uint)AID.Fluorescence);
 class IonShower(BossModule module) : Components.GenericStackSpread(module, raidwideOnResolve: false)
 {
-    private int _numCasts;
+    private const double PreyDuration = 12;
+    private const double FirstStormDelay = 6.2;
+    private const double StormInterval = 2.1;
+    private int _remaining;
+    private DateTime _expiresAt;
 
-    public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
+    // Ion Shower locks the bait in place. Only the later Ion Storm pulses hit nearby players.
+    private void Track(Actor target, DateTime stunAt)
     {
-        if (iconID == (uint)IconID.IonShower && WorldState.Actors.Find(targetID) is { } target)
+        _expiresAt = stunAt.AddSeconds(PreyDuration);
+        var next = stunAt.AddSeconds(FirstStormDelay);
+        _remaining = 3;
+        while (_remaining > 0 && next < WorldState.CurrentTime)
         {
-            _numCasts = 0;
-            Spreads.Add(new(target, 20f, WorldState.FutureTime(5d)));
+            --_remaining;
+            next = next.AddSeconds(StormInterval);
+        }
+        Spreads.Clear();
+        if (_remaining > 0)
+        {
+            Spreads.Add(new(target, 20f, next));
         }
     }
 
-    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID == (uint)AID.IonStorm && ++_numCasts >= 3)
+        if (caster == Module.PrimaryActor && spell.Action.ID == (uint)AID.IonShower && WorldState.Actors.Find(spell.TargetID) is { } target)
+        {
+            Track(target, Module.CastFinishAt(spell));
+        }
+    }
+
+    public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
+    {
+        if (iconID == (uint)IconID.IonShower && Spreads.Count == 0 && Module.PrimaryActor.CastInfo is { Action.ID: (uint)AID.IonShower } spell)
+        {
+            Track(WorldState.Actors.Find(targetID) ?? actor, Module.CastFinishAt(spell));
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (caster == Module.PrimaryActor && spell.Action.ID == (uint)AID.IonShower && !spell.EventHappened)
         {
             Spreads.Clear();
         }
     }
 
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        var found = false;
-        var count = Spreads.Count;
-        var spreads = CollectionsMarshal.AsSpan(Spreads);
-        for (var i = 0; i < count; ++i)
+        if (caster != Module.PrimaryActor)
         {
-            if (spreads[i].Target == actor)
+            return;
+        }
+        if (spell.Action.ID == (uint)AID.IonShower && WorldState.Actors.Find(spell.MainTargetID) is { } target)
+        {
+            Track(target, WorldState.CurrentTime);
+        }
+        else if (spell.Action.ID == (uint)AID.IonStorm && Spreads.Count > 0 && spell.MainTargetID == Spreads[0].Target.InstanceID)
+        {
+            if (--_remaining == 0)
             {
-                found = true;
-                break;
+                Spreads.Clear();
+            }
+            else
+            {
+                Spreads[0] = Spreads[0] with { Activation = WorldState.FutureTime(StormInterval) };
             }
         }
-        if (found) // just gtfo from boss as far as possible
+    }
+
+    public override void OnStatusGain(Actor actor, ref ActorStatus status)
+    {
+        // Recover the remaining pulses when entering after the cast and icon.
+        if (status.ID == (uint)SID.Prey && status.SourceID == Module.PrimaryActor.InstanceID && Spreads.Count == 0 && status.ExpireAt > WorldState.CurrentTime)
         {
-            var pos = Module.PrimaryActor.Position;
-            hints.GoalZones.Add(p => (p - pos).LengthSq() > 1600f ? 100f : default);
+            Track(actor, status.ExpireAt.AddSeconds(-PreyDuration));
+        }
+    }
+
+    public override void OnStatusLose(Actor actor, ref ActorStatus status)
+    {
+        if (status.ID == (uint)SID.Prey && status.SourceID == Module.PrimaryActor.InstanceID && IsSpreadTarget(actor))
+        {
+            Spreads.Clear();
+        }
+    }
+
+    public override void Update()
+    {
+        if (Spreads.Count > 0 && (Spreads[0].Target.IsDeadOrDestroyed || WorldState.CurrentTime >= _expiresAt))
+        {
+            Spreads.Clear();
+        }
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (IsSpreadTarget(actor))
+        {
+            if (Module.PrimaryActor.CastInfo?.Action.ID == (uint)AID.IonShower)
+            {
+                hints.Add("Move away from others before the stun!");
+            }
         }
         else
         {
-            base.AddAIHints(slot, actor, assignment, hints);
+            base.AddHints(slot, actor, hints);
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (Spreads.Count == 0)
+        {
+            return;
+        }
+        var spread = Spreads[0];
+        if (spread.Target != actor)
+        {
+            // GenericStackSpread skips avoidance for solo players, even with a non-party target.
+            hints.AddForbiddenZone(new SDCircle(spread.Target.Position.Quantized(), spread.Radius + ExtraAISpreadThreshold), spread.Activation);
+        }
+        if (Module.PrimaryActor.CastInfo is { Action.ID: (uint)AID.IonShower, EventHappened: false } spell)
+        {
+            var targetSlot = Raid.FindSlot(spread.Target.InstanceID);
+            if (targetSlot is >= 0 and < PartyState.MaxPartySize)
+            {
+                hints.AddPredictedDamage(new BitMask().WithBit(targetSlot), Module.CastFinishAt(spell), AIHints.PredictedDamageType.None);
+            }
+            if (spread.Target == actor)
+            {
+                var pos = Module.PrimaryActor.Position;
+                hints.GoalZones.Add(p => (p - pos).LengthSq() > 1600f ? 100f : default);
+            }
         }
     }
 }

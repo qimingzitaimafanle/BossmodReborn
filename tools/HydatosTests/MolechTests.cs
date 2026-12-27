@@ -1,5 +1,6 @@
 using BossMod;
 using BossMod.Components;
+using BossMod.Pathfinding;
 using BossMod.Stormblood.Foray.Hydatos.Molech;
 using static Encounter;
 
@@ -29,6 +30,8 @@ static class MolechTests
         CheckNearbyCast(e);
         CheckLastSwing(e, add);
         CheckCleanup();
+        CheckNullchu();
+        CheckNullchuPulls();
         Console.WriteLine("Molech checks passed");
     }
 
@@ -104,6 +107,102 @@ static class MolechTests
             "No interrupt or prediction for a party target");
         e.Stop(bird);
         e.CheckClear();
+    }
+
+    static void CheckNullchu()
+    {
+        using var e = Start();
+        var mob = e.Spawn(0x26B2, 6, 8031);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        var add = e.Spawn(0x275E, 2.8f, 8071, 1414);
+        var root = (uint)AID.Deeproot;
+        void Move(Actor actor, WPos position) => e.World.Execute(new ActorState.OpMove(actor.InstanceID, position.ToVec4()));
+
+        Move(other, new(25, 0));
+        e.Cast(mob, root, 3, other.Position, target: other);
+        var marked = e.Hints(mob, AIHints.Enemy.PriorityUndesirable);
+        var first = marked.ForbiddenZones.Single();
+        Check(first.activation == e.World.FutureTime(2.5) && first.shapeDistance.Contains(other.Position) &&
+            marked.PredictedDamage.Count == 0 && !marked.FindEnemy(mob)!.ShouldBeInterrupted, "Wrong Deeproot warning");
+        e.Advance(2.5f);
+        e.Stop(mob);
+        Move(other, new(3, 0));
+        e.Advance(3.2f);
+        var zone = e.Hints().ForbiddenZones.Single();
+        var rootBait = e.Module.Components.OfType<GenericBaitAway>().Single(c => c.WatchedAction == root).ActiveBaits.Single();
+        Check(rootBait.Shape.Check(new(3, 5.9f), other.Position, default) && !rootBait.Shape.Check(new(3, 6.1f), other.Position, default),
+            "Deeproot damage radius includes movement clearance");
+        Check(zone.shapeDistance.Contains(default) && zone.shapeDistance.Contains(new(3, 6.9f)) &&
+            !zone.shapeDistance.Contains(new(3, 7.1f)) && !zone.shapeDistance.Contains(new(25, 0)),
+            "Deeproot stopped following its target before impact");
+        e.Cast(add, (uint)AID.ZoomIn, 3, new(15, 0), groundTarget: true);
+        Check(e.Hints().ForbiddenZones.Count == 2, "Charge lost the pending Deeproot");
+        e.Hit(mob, root, other);
+        e.CheckArea(add, 3, [new(8, 0)], [new(8, 4.1f)]);
+        e.Stop(add);
+        e.CheckClear();
+
+        e.Cast(mob, root, 3, target: e.Player);
+        var self = e.Hints(mob);
+        Check(self.ForbiddenZones.Count == 0 && self.PredictedDamage.Single().Players[0] &&
+            !self.FindEnemy(mob)!.ShouldBeInterrupted, "Personal Deeproot treated as a dodge or interrupt");
+        e.Stop(mob);
+        e.CheckClear();
+        e.World.Execute(new PartyState.OpModify(1, new(2, other.InstanceID, false)));
+        e.Cast(mob, root, 3, target: other);
+        var ally = e.Hints();
+        Check(ally.PredictedDamage.Single().Players[1] && !ally.PredictedDamage.Single().Players[0] &&
+            ally.ForbiddenZones.Single().shapeDistance.Contains(e.Player.Position), "Lost an ally's Deeproot");
+        e.Advance(2.5f);
+        e.Stop(mob);
+        e.Advance(4);
+        e.CheckClear();
+
+        var second = e.Spawn(0x26B2, 6, 8031);
+        e.Cast(mob, root, 3, target: other);
+        e.Cast(second, root, 3, target: other);
+        Check(e.Hints().ForbiddenZones.Count == 2, "Nullchus lost simultaneous casts");
+        e.Hit(second, root, other);
+        e.Stop(second);
+        Check(e.Hints().ForbiddenZones.Count == 1, "One impact cleared another Nullchu's cast");
+        e.Advance(2.5f);
+        e.Stop(mob);
+        e.Cast(mob, (uint)AID.OdiousAir, 4, new(2, 0), 90.Degrees());
+        e.CheckArea(mob, 4, [new(9.9f, 0), new(5, 5)], [new(10.1f, 0), new(5, 5.3f), new(1, 0)]);
+        e.Stop(mob);
+        e.CheckClear();
+        e.Cast(mob, root, 3, target: other);
+        e.World.Execute(new ActorState.OpDestroy(other.InstanceID));
+        e.Advance(0.1f);
+        e.CheckClear();
+        e.Stop(mob);
+        e.Cast(second, root, 3, target: e.Player);
+        e.World.Execute(new ActorState.OpDead(second.InstanceID, true));
+        e.Advance(0.1f);
+        e.CheckClear();
+    }
+
+    static void CheckNullchuPulls()
+    {
+        using var e = Start();
+        var mob = e.Spawn(0x26B2, 6, 8031);
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        e.World.Execute(new ActorState.OpMove(mob.InstanceID, new WPos(10, 0).ToVec4()));
+        e.World.Execute(new ActorState.OpCombat(mob.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(mob.InstanceID, 100));
+        var hints = e.Hints(mob, AIHints.Enemy.PriorityUndesirable);
+        var goal = hints.GoalZones.Single();
+        Check(goal(new(-0.9f, 0)) < 0 && goal(new(-1.1f, 0)) == 0 && hints.ForbiddenZones.Count == 0 &&
+            hints.FindEnemy(mob)?.Priority == AIHints.Enemy.PriorityUndesirable, "Wrong Nullchu splash preference");
+        hints.GoalZones.Add(AIHints.GoalSingleTarget(e.Boss.Position, 9));
+        var path = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(path.Destination is { } dst && !AIHints.TargetInAOECircle(mob, dst, 5) && dst.InCircle(e.Boss.Position, 9),
+            "Did not prefer a melee spot outside Nullchu splash range");
+        hints.AddForbiddenZone(new SDInvertedCircle(mob.Position, 3), e.World.FutureTime(3));
+        path = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(path.Destination is { } safe && safe.InCircle(mob.Position, 3), "Splash preference blocked a dodge");
+        e.World.Execute(new ActorState.OpAggroPlayer(mob.InstanceID, true));
+        Check(e.Hints().GoalZones.Count == 0, "Nullchu still penalized after aggro");
     }
 
     static void CheckLastSwing(Encounter e, Actor add)

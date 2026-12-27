@@ -5,7 +5,7 @@ sealed class Checks : IDisposable
 {
     private sealed class Stats
     {
-        public int Loaded, Active, Frames, Zones, Damage, Components, Errors, MaxZones;
+        public int Loaded, Active, Frames, Zones, Damage, Components, Errors, MaxZones, InFateFrames;
         public float ClosestEngaged = float.PositiveInfinity;
         public readonly HashSet<uint> Casts = [];
     }
@@ -96,11 +96,11 @@ sealed class Checks : IDisposable
             }
         }
         Console.WriteLine(UseManager ? "BossModuleManager (default settings, selected module only)" : "Registry (direct OID lookup)");
-        Console.WriteLine("FATE loaded active ticks casts components forbiddenTicks maxSimultaneous damageTicks moduleErrors closestEngaged");
+        Console.WriteLine("FATE loaded active ticks casts components forbiddenTicks maxSimultaneous damageTicks moduleErrors closestEngaged inFateTicks");
         foreach (var (id, s) in Totals.OrderBy(k => k.Key))
         {
             var distance = float.IsFinite(s.ClosestEngaged) ? s.ClosestEngaged.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) : "-";
-            Console.WriteLine($"{id} {s.Loaded} {s.Active} {s.Frames} {s.Casts.Count} {s.Components} {s.Zones} {s.MaxZones} {s.Damage} {s.Errors} {distance}");
+            Console.WriteLine($"{id} {s.Loaded} {s.Active} {s.Frames} {s.Casts.Count} {s.Components} {s.Zones} {s.MaxZones} {s.Damage} {s.Errors} {distance} {s.InFateFrames}");
         }
         var missing = Require.Where(f => !Totals.TryGetValue(f, out var s) || s.Active == 0 || s.Frames == 0 || s.Components == 0 ||
             (RequireZones.Contains(f) && s.Zones == 0)).Order().ToArray();
@@ -133,7 +133,10 @@ sealed class Checks : IDisposable
         // StreamRecording supplies raw operations. Once the next frame begins,
         // all actor changes and callbacks for the previous frame have run.
         if (op is WorldState.OpFrameStart) Tick();
-        if (op is WorldState.OpFrameStart or WorldState.OpZoneChange or WorldState.OpDirectorUpdate or ActorState.Operation or PartyState.OpModify)
+        // Some modules gate pull/reset on the player's actual FATE. Remote casts and an
+        // actor's FateID are not evidence that the player entered the encounter.
+        if (op is WorldState.OpFrameStart or WorldState.OpZoneChange or WorldState.OpDirectorUpdate
+            or ActorState.Operation or PartyState.OpModify or ClientState.OpActiveFateChange)
             ws.Execute(op);
         if (op is ActorState.OpCreate c && EligibleOids.Contains(c.OID) && BossModuleRegistry.FindByOID(c.OID) is { } info &&
             info.GroupID == ws.CurrentCFCID &&
@@ -163,6 +166,7 @@ sealed class Checks : IDisposable
     private void Tick()
     {
         if (_ws?.Party.Player() is not { } pc) return;
+        if (Totals.TryGetValue(_ws.Client.ActiveFate.ID, out var present)) ++present.InFateFrames;
         foreach (var (actor, stats) in _observed.Values)
         {
             if (!actor.IsTargetable || !actor.InCombat || actor.IsDeadOrDestroyed) continue;

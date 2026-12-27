@@ -28,4 +28,5 @@ The Daphne checks exercise Spellwind and gaze range, concurrent tentacles and cr
 The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 
+Personal Ion Shower checks include the available run distance before stun, nearby players outside the party, competing melee goals, overlapping hazards, the FATE boundary and cleanup.
 When checking local recordings separately, compare the player's active FATE with the boss's combat interval. Frostmane can be visible and casting while the player is outside the event. In that case the module should stay inactive and automatic hints should remain available.

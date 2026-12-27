@@ -16,16 +16,16 @@ public enum AID : uint
     Trounce = 14040, // Golem->self, 4.0s
     Freefall = 14042, // Griffin->location, 3.0s
     HeavenswardHowl = 14043, // Boss->self, 4.0s
-    TheStormWithin = 14044, // Boss->self, 3.0s, visual (sheet only)
+    TheStormWithin = 14044, // Boss->self, 3.0s, visual
     TheStormWithout = 14045, // Boss->self, 3.0s, visual
     EclipticBite = 14046, // Boss->player, 3.0s
     EndlessFrost = 14047, // Boss->self, 4.0s
-    HoarhoundHalo = 14048, // Boss->self, 3.0s, sheet only
+    HoarhoundHalo = 14048, // Boss->self, 3.0s, 5y knockback
     AncientGlacier = 14049, // Boss->self, 3.0s, visual
     ArcaneHowl = 14051, // Boss->self, 3.0s
     TheStormWithinAOE = 14053, // Helper->self, no cast, 10y
     TheStormWithoutAOE = 14054, // Helper->self, no cast, 10-40y
-    AncientGlacierAOE = 14055, // Helper->location, 2.8s, sheet only
+    AncientGlacierAOE = 14055, // Helper->location, 2.8s, 6y
     MockingHowl = 14056, // Helper->location, 2.3s, inflicts Ice Resistance Down
     MockingHowlStack = 14057, // StackHelper->player, 5.0s from icon, no visible cast in replay
     BallOfIce = 14058 // Ice->self, no cast
@@ -46,8 +46,9 @@ sealed class TheStormWithout(BossModule module) : Components.SimpleAOEs(module, 
 sealed class EclipticBite(BossModule module) : Components.SingleTargetCast(module, (uint)AID.EclipticBite, "Jump to target");
 sealed class EndlessFrost(BossModule module) : Components.RaidwideCast(module, (uint)AID.EndlessFrost);
 sealed class BallOfIce(BossModule module) : Components.Voidzone(module, 6f, static m => AliveActors(m, (uint)OID.Ice));
-// No omen or recorded hit arc yet. The tail swipe angle is approximate.
+// No omen. The recorded knockback targets were out of view, so the swipe angle is approximate.
 sealed class HoarhoundHalo(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HoarhoundHalo, new AOEShapeCone(26.75f, 45f.Degrees()));
+sealed class HoarhoundHaloKnockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.HoarhoundHalo, 5f, shape: module.FindComponent<HoarhoundHalo>()!.Shape);
 sealed class ArcaneHowl(BossModule module) : Components.CastHint(module, (uint)AID.ArcaneHowl, "Damage up");
 sealed class AncientGlacier(BossModule module) : Components.CastHint(module, (uint)AID.AncientGlacier, "Watch for ground circles");
 sealed class IceAOEs(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.AncientGlacierAOE, (uint)AID.MockingHowl], 6f);
@@ -99,7 +100,7 @@ sealed class MockingHowlStack(BossModule module) : Components.StackWithIcon(modu
     }
 }
 
-sealed class SkollStates : StateMachineBuilder
+sealed class SkollStates : PyrosAddStates
 {
     public SkollStates(BossModule module) : base(module)
     {
@@ -114,11 +115,17 @@ sealed class SkollStates : StateMachineBuilder
             .ActivateOnEnter<EndlessFrost>()
             .ActivateOnEnter<BallOfIce>()
             .ActivateOnEnter<HoarhoundHalo>()
+            .ActivateOnEnter<HoarhoundHaloKnockback>()
             .ActivateOnEnter<ArcaneHowl>()
             .ActivateOnEnter<AncientGlacier>()
             .ActivateOnEnter<IceAOEs>()
             .ActivateOnEnter<Adds>()
             .ActivateOnEnter<MockingHowlStack>();
+
+        LingeringCasts(4f)
+            .ActivateOnEnter<HardHead>()
+            .ActivateOnEnter<Trounce>()
+            .ActivateOnEnter<Freefall>();
     }
 }
 

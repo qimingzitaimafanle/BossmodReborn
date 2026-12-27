@@ -45,6 +45,7 @@ static partial class PyrosTests
         YingYang();
         YingYangHecteyes();
         Skoll();
+        SkollSwipeAndAdds();
         Penthesilea();
         Console.WriteLine("Pyros mechanism checks passed.");
     }
@@ -444,6 +445,41 @@ static partial class PyrosTests
         Check(stack.Count == 1, "Cast and icon do not double stack");
         e.Finish(helper);
         Check(stack.Count == 0, "Interrupted stack");
+    }
+
+    private static void SkollSwipeAndAdds()
+    {
+        using var e = new Encounter(0x2488);
+        e.Cast(14048, 3, origin: new(-6, 0), rotation: 90f.Degrees());
+        var swipe = e.AOEs().Single();
+        var kb = e.Knockback();
+        var knockbacks = e.Module.FindComponent<GenericKnockback>()!;
+        Check(kb is { Distance: 5, Kind: GenericKnockback.Kind.AwayFromOrigin } && kb.Activation == swipe.Activation
+            && kb.Shape == swipe.Shape && kb.Origin == swipe.Origin && kb.Direction == swipe.Rotation, "Hoarhound Halo uses the cast cone");
+        Check(knockbacks.CalculateMovements(0, e.Player).Single().to.AlmostEqual(new(5, 0), 0.01f), "Hoarhound Halo pushes away from Skoll");
+        e.World.Execute(new ActorState.OpMove(e.Player.InstanceID, new(-6, 0, 6, 0)));
+        Check(knockbacks.CalculateMovements(0, e.Player).Count == 0, "No push outside the swipe");
+        e.Finish();
+        Check(knockbacks.ActiveKnockbacks(0, e.Player).IsEmpty && e.AOEs().Length == 0, "Swipe cancellation");
+
+        var helpers = new[] { e.Spawn(0x25A5), e.Spawn(0x25A5), e.Spawn(0x25A5) };
+        for (var i = 0; i < helpers.Length; ++i)
+            e.Cast(14055, 2.8f, helpers[i], origin: new(i * 10, 0));
+        Check(e.AOEs().Length == 3 && e.AOEs().Count(a => a.Check(new(15, 0))) == 2, "Overlapping Ancient Glacier circles");
+        foreach (var helper in helpers)
+            e.Finish(helper);
+
+        var golem = e.Spawn(0x25A2);
+        e.Cast(14040, 4, golem);
+        e.Advance(0.66);
+        var activation = e.AOEs().Single().Activation;
+        e.Cast(14043, 4);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.AOEs().Single().Activation == activation && e.AI().ForbiddenZones.Count == 1, "Only the golem cast survives Skoll");
+        e.Finish(golem);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Return to automatic detection when Trounce stops");
     }
 
     private static void Penthesilea()

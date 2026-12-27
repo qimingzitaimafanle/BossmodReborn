@@ -4,14 +4,17 @@ public enum OID : uint
 {
     Boss = 0x248D, // R3.3, appears after the Weeping Willow
     WeepingWillow = 0x257B, // R6, first phase
+    SobbingSapling = 0x257C, // R0.75
     SubsidenceHelper = 0x2583,
-    OrogenyHelper = 0x2584
+    OrogenyHelper = 0x2584,
+    BedrockUpliftHelper = 0x2585
 }
 
 public enum AID : uint
 {
+    Mildew = 13489, // SobbingSapling->self, 4.0s, 6y circle + sleep
     SubsidenceAOE = 13499, // Helper->self, no cast, 50y
-    BedrockUpliftAOE = 13500, // Helper->location, 3.0s, sheet only
+    BedrockUpliftAOE = 13500, // BedrockUpliftHelper->location, 3.0s, three simultaneous circles
     OrogenyOuter = 13501, // Helper->self, 3.0s, 20-30y
     OrogenyMiddle = 13502, // Helper->self, 3.0s, 10-20y
     OrogenyInner = 13503, // Helper->self, 3.0s, 10y
@@ -20,9 +23,9 @@ public enum AID : uint
     RhinoGuard = 13506, // Boss->self, 3.0s
     RhinoWrecker = 13507, // Boss->self, 2.5s, 10y forward knockback
     Subsidence = 13508, // Boss->self, 4.0s, helper damage at cast finish
-    BedrockUplift = 13523, // Boss->self, 4.0s, sheet only
+    BedrockUplift = 13523, // Boss->self, 4.0s, visual
     Orogeny = 13524, // Boss->self, 4.0s
-    RiseAndFall = 13530, // WeepingWillow->self, 3.5s, sheet only
+    RiseAndFall = 13530, // WeepingWillow->self, 3.5s, interrupted by death in replay
     ArborealStorm = 13531, // WeepingWillow->self, 3.5s, sheet only
     AcornBomb = 13532, // WeepingWillow->location, 3.5s
     BackhandBlow = 13533 // WeepingWillow->self, 2.8s, sheet only
@@ -33,13 +36,73 @@ public enum SID : uint
     EvasionUp = 1706
 }
 
+// Saplings are still moving when the cast starts. SimpleAOEs uses the cast location, which matches
+// the position at resolution. The sapling's initial position can be over 3y away.
+sealed class Mildew(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Mildew, 6f)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster.OID == (uint)OID.SobbingSapling && !caster.IsDeadOrDestroyed && !spell.EventHappened)
+        {
+            base.OnCastStarted(caster, spell);
+        }
+    }
+
+    public override void Update()
+    {
+        // A missed cast end must not leave the encounter active indefinitely after Jack dies.
+        var cutoff = WorldState.FutureTime(-0.5d);
+        for (var i = Casters.Count - 1; i >= 0; --i)
+        {
+            var aoe = Casters[i];
+            if (aoe.Activation < cutoff || WorldState.Actors.Find(aoe.ActorID) is not { IsDead: false })
+            {
+                Casters.RemoveAt(i);
+            }
+        }
+    }
+}
+
+abstract class DuelStates(BossModule module) : StateMachineBuilder(module)
+{
+    // On phase entry the framework replays current casts with their remaining time. Drop the dead
+    // boss's mechanics, but keep the saplings until Jack takes over or the last cast ends.
+    protected void AddSaplingPhase()
+    {
+        SimplePhase(1u, id => SimpleState(id, 4f, "Mildew"), "Lingering saplings")
+            .ActivateOnEnter<Mildew>()
+            .Raw.Update = () =>
+            {
+                if (Module.PrimaryActor.OID == (uint)OID.WeepingWillow)
+                {
+                    if (Module.Enemies((uint)OID.Boss).Exists(static a => a.IsTargetable && a.InCombat && !a.IsDeadOrDestroyed))
+                    {
+                        return true;
+                    }
+                    // The first cast can start in the ~2s gap between bosses. Wait at most one cast
+                    // duration for a live sapling to start, even if the next boss never appears.
+                    if (Module.StateMachine.TimeSincePhaseEnter < 4f && Module.Enemies((uint)OID.SobbingSapling).Exists(static a => a.InCombat && !a.IsDeadOrDestroyed))
+                    {
+                        return false;
+                    }
+                }
+                return Module.FindComponent<Mildew>()!.Casters.Count == 0;
+            };
+    }
+}
+
+public abstract class DuelModule(WorldState ws, Actor primary) : PyrosNM(ws, primary)
+{
+    public override bool CheckReset() => StateMachine.ActivePhaseIndex == 0 && base.CheckReset();
+}
+
 // The willow dies before Jack spawns. Register both stages so a late arrival can start with either actor.
 sealed class RiseAndFall(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RiseAndFall, new AOEShapeCone(14f, 135f.Degrees()));
 sealed class ArborealStorm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ArborealStorm, 12f);
 sealed class AcornBomb(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AcornBomb, 6f);
 sealed class BackhandBlow(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BackhandBlow, new AOEShapeCone(18f, 60f.Degrees()));
 
-sealed class WeepingWillowStates : StateMachineBuilder
+sealed class WeepingWillowStates : DuelStates
 {
     public WeepingWillowStates(BossModule module) : base(module)
     {
@@ -47,12 +110,14 @@ sealed class WeepingWillowStates : StateMachineBuilder
             .ActivateOnEnter<RiseAndFall>()
             .ActivateOnEnter<ArborealStorm>()
             .ActivateOnEnter<AcornBomb>()
-            .ActivateOnEnter<BackhandBlow>();
+            .ActivateOnEnter<BackhandBlow>()
+            .ActivateOnEnter<Mildew>();
+        AddSaplingPhase();
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 598, NameID = 1400, PrimaryActorOID = (uint)OID.WeepingWillow, SortOrder = 13)]
-public sealed class WeepingWillow(WorldState ws, Actor primary) : PyrosNM(ws, primary);
+public sealed class WeepingWillow(WorldState ws, Actor primary) : DuelModule(ws, primary);
 
 sealed class Subsidence(BossModule module) : Components.RaidwideCast(module, (uint)AID.Subsidence);
 sealed class BedrockUplift(BossModule module) : Components.CastHint(module, (uint)AID.BedrockUplift, "Watch for ground circles");
@@ -153,7 +218,7 @@ sealed class Orogeny(BossModule module) : Components.GenericAOEs(module)
     }
 }
 
-sealed class LumberJackStates : StateMachineBuilder
+sealed class LumberJackStates : DuelStates
 {
     public LumberJackStates(BossModule module) : base(module)
     {
@@ -165,9 +230,11 @@ sealed class LumberJackStates : StateMachineBuilder
             .ActivateOnEnter<RhinoWrecker>()
             .ActivateOnEnter<RhinoWreckerKB>()
             .ActivateOnEnter<RhinoAttack>()
-            .ActivateOnEnter<Orogeny>();
+            .ActivateOnEnter<Orogeny>()
+            .ActivateOnEnter<Mildew>();
+        AddSaplingPhase();
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 598, NameID = 1400, SortOrder = 14)]
-public sealed class LumberJack(WorldState ws, Actor primary) : PyrosNM(ws, primary);
+public sealed class LumberJack(WorldState ws, Actor primary) : DuelModule(ws, primary);

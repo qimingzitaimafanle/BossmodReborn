@@ -36,6 +36,9 @@ static partial class PyrosTests
         LamebrixStrikebocks();
         Dux();
         WeepingWillow();
+        Mildew();
+        MildewBetweenBosses();
+        MildewMissingCastEnd();
         LumberJack();
         Glaukopis();
         YingYang();
@@ -87,6 +90,93 @@ static partial class PyrosTests
             && next.Info!.NameID == e.Module.Info!.NameID, "Manager switches from willow to Jack");
     }
 
+    private static void Mildew()
+    {
+        using var e = new Encounter(0x257B);
+        var first = e.Spawn(0x257C, pos: new(5, -3));
+        var second = e.Spawn(0x257C, pos: new(9, 1));
+        var third = e.Spawn(0x257C, pos: new(-10, 1));
+        e.Cast(13489, 4, e.Boss);
+        Check(e.AOEs().Length == 0, "Only saplings cast Mildew");
+        e.Finish();
+        e.Cast(13489, 4, first, origin: new(5, 0));
+        var circle = e.AOEs().Single();
+        Check(circle.ActorID == first.InstanceID && circle.Activation == e.World.FutureTime(4)
+            && circle.Origin == new WPos(5, 0) && circle.Check(new(5, 5.9f)) && !circle.Check(new(5, -6.1f)), "Mildew uses the cast location and 6y radius");
+        var zone = e.AI().ForbiddenZones.Single();
+        Check(zone.activation == circle.Activation && zone.shapeDistance.Contains(new(5, 5.9f))
+            && !zone.shapeDistance.Contains(new(5, -6.1f)), "Mildew AI agrees with the displayed circle");
+
+        e.Cast(13530, 3.5f);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.World.Execute(new ActorState.OpCombat(e.Boss.InstanceID, false));
+        e.Advance(0.5);
+        Check(e.AOEs().Single().Activation == circle.Activation, "Only the pending sapling survives willow death");
+        e.Cast(13489, 4, second);
+        var jack = e.Spawn(0x248D);
+        e.World.Execute(new ActorState.OpCombat(jack.InstanceID, true));
+        e.Advance(1);
+        var next = e.Manager.ActiveModule!;
+        Check(next.PrimaryActor == jack && e.Module.StateMachine.ActiveState == null, "Jack takes over pending casts");
+        var circles = next.Components.OfType<SimpleAOEs>().Single(c => c.WatchedAction == 13489).Casters;
+        Check(circles.Count == 2 && circles.Single(c => c.ActorID == first.InstanceID).Activation == circle.Activation,
+            "Handoff neither duplicates nor restarts Mildew");
+        e.Cast(13489, 4, third);
+        e.Cast(13507, 2.5f, jack);
+        var hints = new AIHints();
+        next.CalculateAIHints(0, e.Player, default, hints);
+        Check(circles.Count == 3 && hints.ForbiddenZones.Count == 4, "Three saplings and Rhino Wrecker");
+        e.World.Execute(new ActorState.OpDestroy(second.InstanceID));
+        Check(circles.Count == 2 && circles.All(c => c.ActorID != second.InstanceID), "Remove only the despawned sapling");
+
+        e.World.Execute(new ActorState.OpDead(jack.InstanceID, true));
+        e.World.Execute(new ActorState.OpCombat(jack.InstanceID, false));
+        e.Advance(0.5);
+        Check(next.Components.Single() is SimpleAOEs { WatchedAction: 13489 } pending && pending.Casters.Count == 2,
+            "Mildew can resolve after Jack dies");
+        e.Advance(2);
+        e.Hit(13489, first);
+        e.Finish(first);
+        e.Advance(0.1);
+        Check(next.StateMachine.ActiveState != null, "A later sapling is still casting");
+        e.Finish(third);
+        e.Advance(0.1);
+        Check(next.StateMachine.ActiveState == null && next.Components.Count == 0, "Last interrupted Mildew ends the encounter");
+    }
+
+    private static void MildewBetweenBosses()
+    {
+        using var e = new Encounter(0x257B);
+        var sapling = e.Spawn(0x257C);
+        e.World.Execute(new ActorState.OpCombat(sapling.InstanceID, true));
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        e.Advance(1);
+        e.Cast(13489, 4, sapling);
+        Check(e.AOEs().Length == 1, "First Mildew can start after the willow dies");
+        e.Finish(sapling);
+        e.Advance(3.1);
+        Check(e.Module.StateMachine.ActiveState == null, "No indefinite wait for a missing Jack");
+    }
+
+    private static void MildewMissingCastEnd()
+    {
+        using var e = new Encounter(0x248D);
+        var sapling = e.Spawn(0x257C);
+        var other = e.Spawn(0x257C);
+        e.Cast(13489, 4, sapling);
+        e.Cast(13489, 4, other);
+        e.World.Execute(new ActorState.OpDead(other.InstanceID, true));
+        e.Advance(1);
+        Check(e.AOEs().Single().ActorID == sapling.InstanceID, "A dead sapling leaves no circle");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.AOEs().Length == 1, "Keep a pending Mildew when Jack dies");
+        e.Advance(4);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "A lost Mildew end event must not keep the module active");
+    }
+
     private static void LumberJack()
     {
         using var e = new Encounter(0x248D);
@@ -99,13 +189,18 @@ static partial class PyrosTests
         boss.ShouldBeDispelled = false;
         e.Module.CalculateAIHints(0, e.Player, default, hints);
         Check(!boss.ShouldBeDispelled, "Evasion Up removed");
-        var helper = e.Spawn(0x2584);
         e.Cast(13523, 4);
         Check(e.AOEs().Length == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Bedrock Uplift visual");
+        e.Advance(1);
+        var rocks = new[] { e.Spawn(0x2585), e.Spawn(0x2585), e.Spawn(0x2585) };
+        for (var i = 0; i < rocks.Length; ++i)
+            e.Cast(13500, 3, rocks[i], origin: new(20, i * 10));
+        var rock = e.AOEs().Single(c => c.ActorID == rocks[0].InstanceID);
+        Check(e.AOEs().Length == 3 && rock.Check(new(13, 0)) && !rock.Check(new(11, 0)), "Bedrock Uplift helpers");
         e.Finish();
-        e.Cast(13500, 3, helper, origin: new(20, 0));
-        Check(e.AOEs().Single().Check(new(13, 0)) && !e.AOEs().Single().Check(new(11, 0)), "Bedrock Uplift helper");
-        e.Finish(helper);
+        foreach (var r in rocks)
+            e.Finish(r);
+        var helper = e.Spawn(0x2584);
         e.Cast(13524, 4);
         Check(e.AOEs().Single().Activation == e.World.FutureTime(8.1), "Orogeny lead time");
         e.Finish();

@@ -13,6 +13,7 @@ public enum AID : uint
     AutoAttack = 15494, // Boss->player, no cast, single-target
 
     FeathercutFirst = 15269, // Boss->self, 2.5s cast, range 10 width 4 rect
+    FeatherBreeze = 15270, // Boss->self, 4.5s cast, range 40 90-degree cone
     WindUnbound = 15273, // Boss->self, 3.0s cast, range 40+R circle
     Molt = 15334, // Boss->self, 3.0s cast, single-target
     Feathercut = 15335, // Boss->self, 2.5s cast, range 10 width 4 rect
@@ -31,6 +32,7 @@ public enum SID : uint
 sealed class AvoidGastornisPulls(BossModule module) : AvoidSplashPulls(module, (uint)OID.VividGastornis);
 sealed class Molt(BossModule module) : Components.CastHint(module, (uint)AID.Molt, "Watch for exploding plumes!");
 sealed class Feathercut(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.FeathercutFirst, (uint)AID.Feathercut], Piasa.Slash);
+sealed class FeatherBreeze(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FeatherBreeze, new AOEShapeCone(40f, 45f.Degrees()));
 
 sealed class WindUnbound(BossModule module) : Components.RaidwideCast(module, (uint)AID.WindUnbound, "Mitigate Wind Unbound!")
 {
@@ -67,17 +69,45 @@ sealed class Wingbeat(BossModule module) : Components.SimpleAOEs(module, (uint)A
 
 sealed class ThermalTumult(BossModule module) : Components.GenericAOEs(module, (uint)AID.ThermalTumult, "Leave the plume before it puts you to sleep!")
 {
+    // Bursts have followed Feathercut by 1.9-2.8s. Aim for the earliest hit and keep the warning until resolution.
+    private const double BurstDelay = 1.85;
     private static readonly AOEShapeCircle circle = new(20f);
-    private AOEInstance[] _aoe = [];
+    private readonly List<AOEInstance> _aoes = [];
+    private ulong _candidate;
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoe.Length != 0 && _aoe[0].Activation.AddSeconds(2d) > WorldState.CurrentTime ? _aoe : [];
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectionsMarshal.AsSpan(_aoes);
 
-    // The boss can still be moving towards its cast position when the telegraph appears.
+    public override void Update()
+    {
+        for (var i = _aoes.Count - 1; i >= 0; --i)
+        {
+            var aoe = _aoes[i];
+            if (WorldState.Actors.Find(aoe.ActorID) is not { IsDeadOrDestroyed: false } plume ||
+                aoe.Activation != default && aoe.Activation.AddSeconds(2) <= WorldState.CurrentTime)
+                _aoes.RemoveAt(i);
+            else
+                _aoes[i] = aoe with { Origin = plume.Position.Quantized() };
+        }
+    }
+
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
+        if (caster != Module.PrimaryActor)
+            return;
+        if (spell.Action.ID == (uint)AID.Molt)
+        {
+            // A surviving plume can burst during the next Molt without a Feathercut hit.
+            // Warn only for existing plumes during this cast, with no assumed lifetime or exact countdown.
+            foreach (var plume in Module.Enemies((uint)OID.PlumePortentious))
+                if (!plume.IsDeadOrDestroyed && !_aoes.Exists(a => a.ActorID == plume.InstanceID))
+                    _aoes.Add(new(circle, plume.Position.Quantized(), actorID: plume.InstanceID));
+            return;
+        }
         if (spell.Action.ID != (uint)AID.Feathercut)
             return;
-        _aoe = [];
+
+        // The boss can still be moving towards its cast position when the telegraph appears.
+        Actor? target = null;
         var best = float.MaxValue;
         foreach (var plume in Module.Enemies((uint)OID.PlumePortentious))
         {
@@ -87,18 +117,31 @@ sealed class ThermalTumult(BossModule module) : Components.GenericAOEs(module, (
             if (offset < best)
             {
                 best = offset;
-                Predict(plume, Module.CastFinishAt(spell, 2.45));
+                target = plume;
             }
+        }
+        if (target != null && !_aoes.Exists(a => a.ActorID == target.InstanceID))
+        {
+            _candidate = target.InstanceID;
+            _aoes.Add(new(circle, target.Position.Quantized(), activation: Module.CastFinishAt(spell, BurstDelay), actorID: _candidate));
         }
     }
 
-    private void Predict(Actor plume, DateTime activation) =>
-        _aoe = [new(circle, plume.Position.Quantized(), activation: activation, actorID: plume.InstanceID)];
+    private void ClearCandidate()
+    {
+        if (_candidate != 0)
+        {
+            _aoes.RemoveAll(a => a.ActorID == _candidate);
+            _candidate = 0;
+        }
+    }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID == (uint)AID.Feathercut && !spell.EventHappened)
-            _aoe = [];
+        if (spell.Action.ID == (uint)AID.Feathercut)
+            ClearCandidate();
+        else if (spell.Action.ID == (uint)AID.Molt)
+            _aoes.RemoveAll(a => a.Activation == default);
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -106,18 +149,19 @@ sealed class ThermalTumult(BossModule module) : Components.GenericAOEs(module, (
         base.OnEventCast(caster, spell);
         if (spell.Action.ID == (uint)AID.Feathercut)
         {
-            // Use the actual hit to confirm the plume, including when entering after the cast started.
+            // A moving plume can leave the lane before impact. Only the actual targets remain dangerous.
+            ClearCandidate();
             foreach (var hit in spell.Targets)
             {
-                if (WorldState.Actors.Find(hit.ID) is { OID: (uint)OID.PlumePortentious } plume)
+                if (WorldState.Actors.Find(hit.ID) is { OID: (uint)OID.PlumePortentious, IsDeadOrDestroyed: false } plume)
                 {
-                    Predict(plume, WorldState.FutureTime(2.45));
-                    break;
+                    _aoes.RemoveAll(a => a.ActorID == plume.InstanceID);
+                    _aoes.Add(new(circle, plume.Position.Quantized(), activation: WorldState.FutureTime(BurstDelay), actorID: plume.InstanceID));
                 }
             }
         }
-        else if (spell.Action.ID == WatchedAction && _aoe.Length != 0 && _aoe[0].ActorID == caster.InstanceID)
-            _aoe = [];
+        else if (spell.Action.ID == WatchedAction)
+            _aoes.RemoveAll(a => a.ActorID == caster.InstanceID);
     }
 }
 
@@ -130,6 +174,7 @@ sealed class PiasaStates : StateMachineBuilder
             .ActivateOnEnter<Molt>()
             .ActivateOnEnter<WindUnbound>()
             .ActivateOnEnter<Feathercut>()
+            .ActivateOnEnter<FeatherBreeze>()
             .ActivateOnEnter<Wingbeat>()
             .ActivateOnEnter<ThermalTumult>();
     }

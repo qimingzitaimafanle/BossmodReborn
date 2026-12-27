@@ -16,6 +16,7 @@ public enum AID : uint
     StoolPelt = 15345, // Boss->location, 3.0s cast, range 4 circle
     BuildUp = 15347, // Boss->self, 4.0s cast, applies Pure Muscle
     Bloodboil = 15340, // Boss->self, no cast, applies Damage Up
+    BigRipperClaw = 15341, // Boss->self, 3.5s cast, range 16 cone (90 degrees inferred from Ripper Claw and hits)
     BrutalBeastCharge = 15478, // Boss->location, 3.5s cast, width 14 rect charge
     HeavyTailSwing = 15343, // Boss->self, 3.5s cast, range 12+R circle
     HeavyTailSmash = 15342, // Boss->self, 3.5s cast, range 18 cone (90 degrees inferred from hits)
@@ -32,14 +33,17 @@ public enum SID : uint
 }
 
 sealed class RipperClaw(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RipperClaw, new AOEShapeCone(10f, 45f.Degrees()));
+sealed class BigRipperClaw(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BigRipperClaw, new AOEShapeCone(16f, 45f.Degrees()));
 
 // Both tail cones already face backwards in the cast data. Only the normal one has an omen.
 sealed class TailSmash(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TailSmash, new AOEShapeCone(12f, 45f.Degrees()));
 sealed class HeavyTailSmash(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HeavyTailSmash, new AOEShapeCone(18f, 45f.Degrees()));
 
 sealed class StoolPelt(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StoolPelt, 4f);
+
+// ChargeAOEs quantizes the origin after measuring the length. Keep the ground target inside both rectangles.
 sealed class HeadDown(BossModule module) : Components.ChargeAOEs(module, (uint)AID.HeadDown, 4.5f, extraLengthFront: 0.05f);
-sealed class BrutalBeastCharge(BossModule module) : Components.ChargeAOEs(module, (uint)AID.BrutalBeastCharge, 7f);
+sealed class BrutalBeastCharge(BossModule module) : Components.ChargeAOEs(module, (uint)AID.BrutalBeastCharge, 7f, extraLengthFront: 0.05f);
 
 sealed class BuildUp(BossModule module) : Components.CastHint(module, (uint)AID.BuildUp, "Frostmane's attacks will hit harder and reach farther!")
 {
@@ -101,6 +105,7 @@ sealed class FrostmaneStates : StateMachineBuilder
     {
         TrivialPhase()
             .ActivateOnEnter<RipperClaw>()
+            .ActivateOnEnter<BigRipperClaw>()
             .ActivateOnEnter<TailSmash>()
             .ActivateOnEnter<StoolPelt>()
             .ActivateOnEnter<BuildUp>()

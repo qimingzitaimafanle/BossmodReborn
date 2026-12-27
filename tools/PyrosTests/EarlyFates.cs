@@ -334,8 +334,67 @@ static partial class PyrosTests
         Check(e.AOEs().Length == 1, "Swallow interruption keeps the NM charge");
     }
 
+    private static void Discharge()
+    {
+        using var e = new Encounter(0x248C);
+        var previous = e.Spawn(0x2586);
+        e.Cast(13539, 5, previous);
+        e.Advance(1);
+        var first = e.Spawn(0x2586, pos: new(4, 0));
+        var second = e.Spawn(0x2586, pos: new(6, 1));
+        e.Hit(13538);
+        var impact = e.World.FutureTime(13);
+        e.Advance(0.25);
+        Check(e.AOEs().Single().ActorID == previous.InstanceID, "No Iron Kiss preview with an incomplete batch");
+        var third = e.Spawn(0x2586, pos: new(0, 20));
+        Check(e.AOEs().Single().ActorID == previous.InstanceID && e.AI().ForbiddenZones.Count == 1, "A preview never hides an existing cast");
+        e.Finish(previous);
+        e.Advance(3);
+        e.Spawn(0x2586);
+        var preview = e.AOEs();
+        Check(preview.Length == 3 && preview.All(a => !a.Risky && a.Activation == impact) && e.AI().ForbiddenZones.Count == 0,
+            "Only the three Discharge helpers preview circles, without forcing movement");
+        Check(preview.Single(a => a.ActorID == third.InstanceID).Check(new(0, 26.9f)) && !preview.Any(a => a.Check(new(0, 27.1f))),
+            "Iron Kiss preview location and range");
+        e.Advance(4.75);
+        e.Cast(13539, 5, first, origin: new(4.02f, 0));
+        e.Cast(13539, 5, second);
+        e.Cast(13539, 5, third);
+        e.Advance(0.1);
+        Check(e.AOEs().Length == 3 && e.AI().ForbiddenZones.Count == 3 && e.AOEs().Single(a => a.ActorID == first.InstanceID).Origin == new WPos(4.02f, 0),
+            "Actual casts replace all previews and use the recorded ground targets");
+        e.Finish(first);
+        e.Finish(second);
+        e.Finish(third);
+        Check(e.AOEs().Length == 0, "No predictions after interrupted casts");
+
+        e.Hit(13538);
+        e.Spawn(0x2586);
+        e.Spawn(0x2586);
+        var lost = e.Spawn(0x2586);
+        e.Advance(1);
+        e.World.Execute(new ActorState.OpDead(lost.InstanceID, true));
+        Check(e.AOEs().Length == 0, "Discard the preview when a helper dies");
+        e.Advance(9);
+        e.Hit(13538);
+        for (var i = 0; i < 3; ++i)
+            e.Spawn(0x2586);
+        e.Advance(8.6);
+        Check(e.AOEs().Length == 0, "Missing casts expire the Discharge preview");
+
+        e.Hit(13538);
+        for (var i = 0; i < 3; ++i)
+            e.Spawn(0x2586);
+        e.Advance(0.1);
+        Check(e.AOEs().Length == 3, "A later Discharge starts a new preview");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Discharge previews do not keep the module active");
+    }
+
     private static void LamebrixStrikebocks()
     {
+        Discharge();
         using var e = new Encounter(0x248C);
         var helper = e.Spawn(0x2586);
         e.Hit(6841, helper);

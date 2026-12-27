@@ -42,8 +42,12 @@ static class PiasaTests
         Plumes(e);
         Wingbeat(e);
         Gastornis(e);
+        var plumes = e.Module.Enemies((uint)OID.PlumePortentious);
+        MovingPlumes(e, plumes[0], plumes[1]);
         e.Fate(0);
         Check(e.Active == null, "Piasa active after exit");
+        e.Fate(1415);
+        FeatherBreeze(e);
         Console.WriteLine("Piasa checks passed");
     }
 
@@ -66,11 +70,11 @@ static class PiasaTests
         e.Cast(e.Boss, (uint)AID.Feathercut, 2.5f, new(6, 0));
         var aoes = e.Areas();
         var burst = aoes.Single(z => z.ActorID == plume.InstanceID);
-        Check(aoes.Length == 2 && burst.Origin.AlmostEqual(plume.Position, 0.05f) && burst.Activation == e.World.FutureTime(4.45) &&
+        Check(aoes.Length == 2 && burst.Origin.AlmostEqual(plume.Position, 0.05f) && burst.Activation == e.World.FutureTime(3.85) &&
             burst.Check(new(6, 27.9f)) && !burst.Check(new(6, 28.1f)), "Wrong cast origin, plume or sleep radius");
         var hints = e.Hints();
         var route = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
-        Check(route.Destination is { } dest && !burst.Check(dest) && route.TimeToGoal < 4.4f, "No escape before sleep");
+        Check(route.Destination is { } dest && !burst.Check(dest) && route.TimeToGoal < 3.85f, "No escape before sleep");
         e.Stop(e.Boss);
         e.CheckClear();
 
@@ -81,7 +85,7 @@ static class PiasaTests
         FeathercutHit(e, other);
         e.Stop(e.Boss);
         var actual = e.Areas().Single();
-        Check(actual.ActorID == other.InstanceID && actual.Activation == e.World.FutureTime(2.45),
+        Check(actual.ActorID == other.InstanceID && actual.Activation == e.World.FutureTime(1.85),
             "Feathercut hit did not correct the sleep source");
         e.Hit(plume, (uint)AID.ThermalTumult, plume);
         Check(e.Areas().Length == 1, "Unrelated plume cleared the pending sleep");
@@ -90,6 +94,69 @@ static class PiasaTests
         FeathercutHit(e, plume);
         e.Advance(5);
         e.CheckClear();
+    }
+
+    static void MovingPlumes(Encounter e, Actor plume, Actor other)
+    {
+        const uint cut = (uint)AID.Feathercut;
+        const uint sleep = (uint)AID.ThermalTumult;
+        Move(e, plume, new(0, 7));
+        Move(e, other, new(8, 7));
+        e.Cast(e.Boss, cut, 2.5f);
+        Move(e, plume, new(0, -1));
+        e.Advance(2);
+        Check(e.Areas().Single(a => a.ActorID == plume.InstanceID).Origin.AlmostEqual(plume.Position, 0.05f),
+            "Moving plume left a stationary sleep warning");
+        e.Hit(e.Boss, cut, e.Boss);
+        e.Stop(e.Boss);
+        e.CheckClear();
+
+        // A confirmed hit must survive the end of the cast and a late resolution.
+        Move(e, plume, new(0, 7));
+        e.Cast(e.Boss, cut, 2.5f);
+        e.Advance(2);
+        FeathercutHit(e, plume);
+        e.Stop(e.Boss);
+        e.Advance(2.8f);
+        Check(e.Areas().Single().ActorID == plume.InstanceID, "Late sleep lost after the earliest burst time");
+        e.Hit(plume, sleep, plume);
+        e.CheckClear();
+
+        // Molt can trigger surviving plumes before the next set appears.
+        e.Cast(e.Boss, (uint)AID.Molt, 3);
+        var fresh = e.Spawn(0x2764, 0.5f, 8075, 1415);
+        Move(e, fresh, new(50, 0));
+        e.Advance(0.1f);
+        var old = e.Areas();
+        Check(old.Length == 2 && old.All(a => a.Activation == default &&
+            (a.ActorID == plume.InstanceID || a.ActorID == other.InstanceID)) &&
+            e.Hints().ForbiddenZones.All(z => !z.shapeDistance.Contains(fresh.Position)), "Wrong plumes during Molt");
+        e.Hit(plume, sleep, plume);
+        Check(e.Areas().Single().ActorID == other.InstanceID, "One sleep cleared the other plume");
+        e.Stop(e.Boss);
+        e.CheckClear();
+
+        e.World.Execute(new ActorState.OpDead(plume.InstanceID, true));
+        e.World.Execute(new ActorState.OpDestroy(fresh.InstanceID));
+        e.Cast(e.Boss, (uint)AID.Molt, 3);
+        Check(e.Areas().Single().ActorID == other.InstanceID, "Molt included a missing or dead plume");
+        e.World.Execute(new ActorState.OpDestroy(other.InstanceID));
+        e.Advance(0.1f);
+        e.CheckClear();
+        e.Stop(e.Boss);
+    }
+
+    static void FeatherBreeze(Encounter e)
+    {
+        e.Cast(e.Boss, (uint)AID.FeatherBreeze, 4.5f, new(3, -2), 90.Degrees());
+        e.CheckArea(e.Boss, 4.5f, [new(42.9f, -2), new(23, 17.9f), new(23, -21.9f)],
+            [new(43.1f, -2), new(23, 18.1f), new(23, -22.1f), new(2, -2)]);
+        e.Stop(e.Boss);
+        e.CheckClear();
+        e.Cast(e.Boss, (uint)AID.FeatherBreeze, 4.5f);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1f);
+        Check(e.Active == null, "Feather Breeze survived Piasa's death");
     }
 
     static void Wingbeat(Encounter e)

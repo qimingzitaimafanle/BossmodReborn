@@ -18,7 +18,7 @@ The Stegodon checks cover all four charge variants, forward knockbacks, the Siph
 
 The Molech checks cover knockback shapes, orders, charge endpoints, overlapping Adulator swings, a final cast after boss death, cleanup and nearby Wings of Woe targeting. They also check delayed Deeproot hits on moving targets, Odious Air and positioning to avoid pulling Val Nullchu. Mixed Deeproot checks verify independent timing, clearance and cleanup when another target is inside or outside the party. The Tristitia checks cover the Phuabo transition, partial casts, Shock Spikes, dispels, Meteor range and both Dualcast orders. A module error such as a duplicate component activation fails the test.
 
-The Piasa checks cover both Feathercut variants, plume selection from the cast position, escape before sleep, Wingbeat while asleep, Wind Unbound range and avoiding incidental hits on nearby Gastornis.
+The Piasa checks cover both Feathercut variants, plume selection from the cast position, escape before sleep, Wingbeat while asleep, Wind Unbound range and avoiding incidental hits on nearby Gastornis. They also check moving plumes, missed Feathercuts, early and late sleep bursts, surviving plumes during Molt and Feather Breeze cancellation on death.
 
 The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate.
 

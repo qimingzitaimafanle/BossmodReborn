@@ -31,6 +31,9 @@ static class MolechTests
         CheckLastSwing(e, add);
         CheckCleanup();
         CheckNullchu();
+        foreach (var selfFirst in new[] { true, false })
+            foreach (var inParty in new[] { true, false })
+                CheckMixedDeeproot(selfFirst, inParty);
         CheckNullchuPulls();
         Console.WriteLine("Molech checks passed");
     }
@@ -179,6 +182,66 @@ static class MolechTests
         e.Cast(second, root, 3, target: e.Player);
         e.World.Execute(new ActorState.OpDead(second.InstanceID, true));
         e.Advance(0.1f);
+        e.CheckClear();
+    }
+
+    static void CheckMixedDeeproot(bool selfFirst, bool inParty)
+    {
+        using var e = Start();
+        var mine = e.Spawn(0x26B2, 6, 8031);
+        var theirs = e.Spawn(0x26B2, 6, 8031);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        if (inParty)
+            e.World.Execute(new PartyState.OpModify(1, new(2, other.InstanceID, false)));
+        e.World.Execute(new ActorState.OpMove(other.InstanceID, new WPos(12, 0).ToVec4()));
+
+        const uint root = (uint)AID.Deeproot;
+        var first = selfFirst ? mine : theirs;
+        var second = selfFirst ? theirs : mine;
+        var firstAt = e.World.FutureTime(2.5);
+        e.Cast(first, root, 3, target: selfFirst ? e.Player : other);
+        e.Advance(0.25f);
+        var secondAt = e.World.FutureTime(2.5);
+        e.Cast(second, root, 3, target: selfFirst ? other : e.Player);
+        var myTime = selfFirst ? firstAt : secondAt;
+        var theirTime = selfFirst ? secondAt : firstAt;
+
+        void CheckMarks(bool personal, bool foreign)
+        {
+            var hints = e.Hints();
+            var zones = hints.ForbiddenZones;
+            var damage = hints.PredictedDamage;
+            Check(!zones.Any(z => z.shapeDistance.Contains(e.Player.Position)), "Personal Deeproot forbids its own center");
+            Check(zones.Count == (personal && inParty ? 1 : 0) + (foreign ? 1 : 0), "Wrong mixed Deeproot zone count");
+            if (foreign)
+            {
+                var circle = zones.Single(z => z.activation == theirTime).shapeDistance;
+                Check(circle.Contains(other.Position + new WDir(0, 6.9f)) && !circle.Contains(other.Position + new WDir(0, 7.1f)),
+                    "Mixed Deeproot lost clearance around the other target");
+            }
+            if (personal && inParty)
+            {
+                var spread = zones.Single(z => z.activation == myTime).shapeDistance;
+                Check(spread.Contains(other.Position + new WDir(0, 5.9f)) && !spread.Contains(other.Position + new WDir(0, 6.1f)),
+                    "Personal Deeproot lost its party spread");
+            }
+            Check(damage.Count == (personal ? 1 : 0) + (foreign && inParty ? 1 : 0) &&
+                damage.Any(d => d.Players[0] && !d.Players[1] && d.Activation == myTime) == personal &&
+                damage.Any(d => d.Players[1] && !d.Players[0] && d.Activation == theirTime) == (foreign && inParty),
+                "Mixed Deeproot damage predictions have the wrong targets or times");
+        }
+
+        CheckMarks(true, true);
+        e.Advance(2.25f);
+        e.Stop(first);
+        e.Advance(0.25f);
+        e.Stop(second);
+        e.World.Execute(new ActorState.OpMove(other.InstanceID, new WPos(0, 12).ToVec4()));
+        e.Advance(1);
+        CheckMarks(true, true);
+        e.Hit(first, root, selfFirst ? e.Player : other);
+        CheckMarks(!selfFirst, selfFirst);
+        e.Hit(second, root, selfFirst ? other : e.Player);
         e.CheckClear();
     }
 

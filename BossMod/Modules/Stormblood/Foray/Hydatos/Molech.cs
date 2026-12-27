@@ -70,20 +70,20 @@ sealed class Deeproot(BossModule module) : Components.BaitAwayCast(module, (uint
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        var baits = ActiveBaits;
-        foreach (var bait in baits)
+        foreach (var bait in ActiveBaits)
         {
             if (bait.Target == actor)
             {
-                base.AddAIHints(slot, actor, assignment, hints);
-                return;
+                // Spread from allies at this cast's activation, even if another Nullchu marks one of them.
+                foreach (var ally in Raid.WithoutSlot())
+                    if (ally != actor && ally.Type != ActorType.Pet)
+                        hints.AddForbiddenZone(bait.Shape, ally.Position, activation: bait.Activation);
             }
-        }
-
-        foreach (var bait in baits)
-        {
-            // Leave a yard for movement between path updates. The visible damage radius stays at six.
-            hints.AddForbiddenZone(new SDCircle(bait.Target.Position, 7f), bait.Activation);
+            else
+            {
+                // Leave a yard for movement between path updates. The visible damage radius stays at six.
+                hints.AddForbiddenZone(new SDCircle(bait.Target.Position, 7f), bait.Activation);
+            }
             var targetSlot = Raid.FindSlot(bait.Target.InstanceID);
             if (targetSlot is >= 0 and < PartyState.MaxPartySize)
                 hints.AddPredictedDamage(new BitMask().WithBit(targetSlot), bait.Activation, DamageType);

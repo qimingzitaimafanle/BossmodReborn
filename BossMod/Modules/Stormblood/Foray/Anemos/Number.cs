@@ -18,18 +18,28 @@ public enum AID : uint
     VoidCallAdds = 10959 // Void Call, 20.0s base cast, single-target
 }
 
+sealed class VoidCallBoss(BossModule module) : Components.CastHint(module, (uint)AID.VoidCallBoss, "Adds spawning soon!", true);
 sealed class VoidCall(BossModule module) : Components.CastHint(module, (uint)AID.VoidCallAdds, "Kill the Void Cracks!", true);
-sealed class VoidCracks(BossModule module) : Components.AddsMulti(module, [(uint)OID.VoidCrack1, (uint)OID.VoidCrack2, (uint)OID.VoidCrack3, (uint)OID.VoidGarm], 2);
+sealed class VoidCracks(BossModule module) : Components.AddsMulti(module, [(uint)OID.VoidCrack1, (uint)OID.VoidCrack2, (uint)OID.VoidCrack3, (uint)OID.VoidGarm]);
 
 sealed class NumberStates : StateMachineBuilder
 {
     public NumberStates(BossModule module) : base(module)
     {
         TrivialPhase()
+            .ActivateOnEnter<VoidCallBoss>()
             .ActivateOnEnter<VoidCall>()
             .ActivateOnEnter<VoidCracks>();
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "LTS", GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 283, NameID = 1347, SortOrder = 6)]
-public sealed class Number(WorldState ws, Actor primary) : AnemosNM(ws, primary);
+public sealed class Number(WorldState ws, Actor primary) : AnemosNM(ws, primary)
+{
+    protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.CalculateModuleAIHints(slot, actor, assignment, hints);
+        if (FindComponent<VoidCracks>() is { } adds)
+            hints.PrioritizeTargetsByOID(adds.OIDs, 2);
+    }
+}

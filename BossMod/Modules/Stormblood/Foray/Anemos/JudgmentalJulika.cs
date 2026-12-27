@@ -22,7 +22,7 @@ public enum SID : uint
     Bind = 280 // JudgmentalFloret->self while channeling
 }
 
-sealed class VineProbe(BossModule module) : Components.Cleave(module, (uint)AID.VineProbe, new AOEShapeRect(11.6f, 3.5f));
+sealed class VineProbe(BossModule module) : FacingCleave(module, (uint)AID.VineProbe, new AOEShapeRect(11.6f, 3.5f));
 sealed class Florets(BossModule module) : Components.Adds(module, (uint)OID.JudgmentalFloret);
 
 // Each floret locks its own direction. Damage starts after the visual cast and repeats until the floret stops channeling.

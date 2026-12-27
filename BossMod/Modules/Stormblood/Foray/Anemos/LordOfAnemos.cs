@@ -18,30 +18,16 @@ public enum AID : uint
 }
 
 sealed class CrossAttack(BossModule module) : Components.SingleTargetCast(module, (uint)AID.CrossAttack);
-sealed class Inhale(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.Inhale, 30f, shape: new AOEShapeCircle(30f), kind: Kind.TowardsOrigin);
+sealed class CrossAttackRepeat(BossModule module) : FollowUpHits(module, (uint)AID.CrossAttack, (uint)AID.CrossAttackRepeat, 1.1d, 3, 3.08d, AIHints.PredictedDamageType.Tankbuster);
+sealed class Inhale(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.Inhale, 30f, shape: new AOEShapeCircle(30f), kind: Kind.TowardsOrigin, minDistanceBetweenHitboxes: true);
+sealed class Flood(BossModule module) : FollowUpCircle(module, (uint)AID.Inhale, (uint)AID.Flood, 8f, 3.1d);
 sealed class WaterIII(BossModule module) : Components.SimpleAOEs(module, (uint)AID.WaterIII, 8f);
-
-sealed class Flood(BossModule module) : Components.GenericAOEs(module, (uint)AID.Flood)
+sealed class Benight(BossModule module) : Components.CastHint(module, (uint)AID.Benight, "Single-target Blind")
 {
-    private AOEInstance[] _aoe = [];
-    private static readonly AOEShapeCircle circle = new(8f);
-
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoe;
-
-    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (spell.Action.ID == (uint)AID.Inhale)
-        {
-            _aoe = [new(circle, caster.Position.Quantized(), default, Module.CastFinishAt(spell, 3.1d))];
-        }
-    }
-
-    public override void OnEventCast(Actor caster, ActorCastEvent spell)
-    {
-        if (spell.Action.ID == (uint)AID.Flood)
-        {
-            _aoe = [];
-        }
+        if (Active && Casters[0].CastInfo?.TargetID == actor.InstanceID)
+            hints.Add("Blind on you!");
     }
 }
 
@@ -51,9 +37,11 @@ sealed class LordOfAnemosStates : StateMachineBuilder
     {
         TrivialPhase()
             .ActivateOnEnter<CrossAttack>()
+            .ActivateOnEnter<CrossAttackRepeat>()
             .ActivateOnEnter<Inhale>()
             .ActivateOnEnter<Flood>()
-            .ActivateOnEnter<WaterIII>();
+            .ActivateOnEnter<WaterIII>()
+            .ActivateOnEnter<Benight>();
     }
 }
 

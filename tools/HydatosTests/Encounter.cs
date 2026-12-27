@@ -19,6 +19,7 @@ sealed class Encounter : IDisposable
         Player = Spawn(0, 0.5f, type: ActorType.Player);
         World.Execute(new PartyState.OpModify(0, new(1, Player.InstanceID, false)));
         _manager = new(World, followConfig: false, quiet: true);
+        _manager.ModuleLoaded.Subscribe(m => m.Error.Subscribe((_, _, message) => throw new InvalidOperationException(message)));
         _manager.ModuleCrashed.Subscribe((_, ex) => throw new InvalidOperationException("Module crashed", ex));
         Boss = Spawn(oid, radius, name, fate);
     }

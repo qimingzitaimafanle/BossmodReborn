@@ -13,8 +13,10 @@ Run();
 static void Run()
 {
     BossMod.Service.Config.Initialize();
+    MolechTests.Run();
     FrostmaneTests.Run();
     DaphneTests.Run();
     KingGoldemarTests.Run();
+    TristitiaTests.Run();
     OvniTests.Run();
 }

@@ -3,7 +3,8 @@ namespace BossMod.Stormblood.Foray.Hydatos.Molech;
 public enum OID : uint
 {
     Boss = 0x275D, // R6.0
-    Adulator = 0x275E // R2.8
+    Adulator = 0x275E, // R2.8
+    HydatosTsanahale = 0x26AA // R1.2
 }
 
 public enum AID : uint
@@ -11,37 +12,92 @@ public enum AID : uint
     AutoAttack = 15492, // Boss->player, no cast, single-target
 
     W11TonzeSwipeAdds = 14978, // Adulator->player, no cast, single-target
-    W11TonzeSwipe = 14972, // Boss->self, 3.0s cast, range 9 120-degree cone
-    W111TonzeSwing = 14973, // Boss->self, 4.0s cast, range 13 circle
-    OrderToAssault = 14975, // Boss->self, 3.0s cast, range 100 circle, buffs Adulators
-    OrderToStandFast = 14976, // Boss->self, 3.0s cast, range 100 circle, buffs Adulators
-    W111TonzeSwingAdds = 14979, // Adulator->self, 3.0s cast, range 13 circle
-    W111TonzeSwingBig = 14974, // Boss->self, 4.0s cast, range 20 circle
-    ZoomIn = 14980 // Adulator->location, 3.0s cast, width 8 rect charge
+    W11TonzeSwipe = 14972, // Boss->self, 3.0s cast, range 9 120-degree cone, knockback 10
+    W111TonzeSwing = 14973, // Boss->self, 4.0s cast, range 13 circle, knockback 10
+    OrderToAssault = 14975, // Boss->Adulators, 3.0s cast, Aggressive Posture
+    OrderToStandFast = 14976, // Boss->Adulators, 3.0s cast, Defensive Posture
+    W111TonzeSwingAdds = 14979, // Adulator->self, 3.0s cast, range 13 circle, Down for the Count
+    W111TonzeSwingBig = 14974, // Boss->self, 4.0s cast, range 20 circle, knockback 10
+    ZoomIn = 14980, // Adulator->location, 3.0s cast, width 8 rect charge, Down for the Count
+    WingsOfWoe = 15276 // HydatosTsanahale->player, 4.0s interruptible cast, range 6 circle
 }
 
-class W11TonzeSwipe(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W11TonzeSwipe, new AOEShapeCone(9f, 60f.Degrees()));
-class W111TonzeSwing(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W111TonzeSwing, 13f);
+class W11TonzeSwipe(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W11TonzeSwipe, Molech.Swipe);
+class W111TonzeSwing(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W111TonzeSwing, Molech.Swing);
+class W111TonzeSwingBig(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W111TonzeSwingBig, Molech.BigSwing);
+sealed class SwipeKnockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.W11TonzeSwipe, 10f, shape: Molech.Swipe);
+sealed class SwingKnockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.W111TonzeSwing, 10f, shape: Molech.Swing);
+sealed class BigSwingKnockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.W111TonzeSwingBig, 10f, shape: Molech.BigSwing);
+
+sealed class OrderToAssault(BossModule module) : Components.CastHint(module, (uint)AID.OrderToAssault, "Adulators will charge!");
+sealed class OrderToStandFast(BossModule module) : Components.CastHint(module, (uint)AID.OrderToStandFast, "Watch for circles around the Adulators!");
 class W111TonzeSwingAdds(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W111TonzeSwingAdds, 13f);
-class W111TonzeSwingBig(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W111TonzeSwingBig, 20f);
-class ZoomIn(BossModule module) : Components.ChargeAOEs(module, (uint)AID.ZoomIn, 4f);
+// ChargeAOEs quantizes the origin. Allow for grid rounding so targets at the endpoint stay inside.
+class ZoomIn(BossModule module) : Components.ChargeAOEs(module, (uint)AID.ZoomIn, 4f, extraLengthFront: 0.05f);
+
+sealed class WingsOfWoe(BossModule module) : Components.BaitAwayCast(module, (uint)AID.WingsOfWoe, 6f);
+sealed class WingsOfWoeInterrupt(BossModule module) : Components.CastInterruptHint(module, (uint)AID.WingsOfWoe, showNameInHint: true)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Interruptible && caster.OID == (uint)OID.HydatosTsanahale && Raid.FindSlot(spell.TargetID) is >= 0 and < PartyState.MaxPartySize)
+        {
+            base.OnCastStarted(caster, spell);
+        }
+    }
+}
 
 class MolechStates : StateMachineBuilder
 {
-    public MolechStates(BossModule module) : base(module)
+    public MolechStates(Molech module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<W11TonzeSwipe>()
             .ActivateOnEnter<W111TonzeSwing>()
             .ActivateOnEnter<W111TonzeSwingAdds>()
             .ActivateOnEnter<W111TonzeSwingBig>()
-            .ActivateOnEnter<ZoomIn>();
+            .ActivateOnEnter<SwipeKnockback>()
+            .ActivateOnEnter<SwingKnockback>()
+            .ActivateOnEnter<BigSwingKnockback>()
+            .ActivateOnEnter<OrderToAssault>()
+            .ActivateOnEnter<OrderToStandFast>()
+            .ActivateOnEnter<ZoomIn>()
+            .ActivateOnEnter<WingsOfWoe>()
+            .ActivateOnEnter<WingsOfWoeInterrupt>()
+            .Raw.Update = () => module.BossDead && !module.AdulatorsCasting;
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - Malediktus)", GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 639, NameID = 1414, SortOrder = 3)]
 public class Molech(WorldState ws, Actor primary) : SimpleBossModule(ws, primary)
 {
+    internal static readonly AOEShapeCone Swipe = new(9f, 60f.Degrees());
+    internal static readonly AOEShapeCircle Swing = new(13f);
+    internal static readonly AOEShapeCircle BigSwing = new(20f);
+
+    internal bool BossDead => PrimaryActor.IsDeadOrDestroyed || PrimaryActor.HPMP.CurHP == 0;
+    internal bool AdulatorsCasting => Pending(FindComponent<W111TonzeSwingAdds>()) || Pending(FindComponent<ZoomIn>());
+
+    // A final swing can resolve after Molech dies. Never wait for idle adds or a missing cast end.
+    private bool Pending(Components.SimpleAOEs? component)
+    {
+        if (component != null)
+        {
+            foreach (var aoe in component.Casters)
+            {
+                if (aoe.Activation.AddSeconds(0.5) >= WorldState.CurrentTime && WorldState.Actors.Find(aoe.ActorID) is
+                    { OID: (uint)OID.Adulator, IsDeadOrDestroyed: false, CastInfo.EventHappened: false } add && add.FateID == PrimaryActor.FateID)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    protected override bool CheckPull() => base.CheckPull() && !BossDead && WorldState.Client.ActiveFate.ID == Info?.NameID;
+    public override bool CheckReset() => WorldState.Client.ActiveFate.ID != Info?.NameID || base.CheckReset() && !(BossDead && AdulatorsCasting);
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);
@@ -54,13 +110,13 @@ public class Molech(WorldState ws, Actor primary) : SimpleBossModule(ws, primary
         for (var i = 0; i < count; ++i)
         {
             var e = hints.PotentialTargets[i];
-            e.Priority = e.Actor.OID switch
+            if (e.Priority is >= 0 or AIHints.Enemy.PriorityUndesirable)
             {
-                (uint)OID.Boss => 1,
-                (uint)OID.Adulator => AIHints.Enemy.PriorityPointless,
-                _ when e.Actor.InCombat => 0,
-                _ => AIHints.Enemy.PriorityUndesirable
-            };
+                if (e.Actor == PrimaryActor && !BossDead)
+                    e.Priority = 1;
+                else if (e.Actor.OID == (uint)OID.Adulator)
+                    e.Priority = AIHints.Enemy.PriorityPointless;
+            }
         }
     }
 }

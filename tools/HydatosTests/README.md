@@ -12,6 +12,8 @@ Set `DALAMUD_HOME` to override the Dalamud SDK directory. Pass `-p:BmrDir=...` t
 
 The tests send synthetic world-state events through the built plugin's module manager. They check Frostmane's FATE entry and exit, mid-cast recovery, range changes, charge, target priorities and Northern Tiger attacks. They also check Gorpokkur casts alongside Daphne's mechanics, including interruption, party targeting and cleanup. A failed check exits with an exception. The tests need no game client, account, recordings or game data.
 
+The Molech checks cover knockback shapes, orders, charge endpoints, overlapping Adulator swings, a final cast after boss death, cleanup and nearby Wings of Woe targeting. The Tristitia checks cover the Phuabo transition, partial casts, Shock Spikes, dispels, Meteor range and both Dualcast orders. A module error such as a duplicate component activation fails the test.
+
 The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate.
 
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.

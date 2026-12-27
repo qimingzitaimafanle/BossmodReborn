@@ -1,0 +1,18 @@
+using System.Runtime.Loader;
+
+var hooks = Environment.GetEnvironmentVariable("DALAMUD_HOME") ?? Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncher", "addon", "Hooks", "dev");
+AssemblyLoadContext.Default.Resolving += (context, name) =>
+{
+    var path = Path.Combine(hooks, name.Name + ".dll");
+    return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
+};
+
+Run();
+
+static void Run()
+{
+    BossMod.Service.Config.Initialize();
+    FrostmaneTests.Run();
+    DaphneTests.Run();
+}

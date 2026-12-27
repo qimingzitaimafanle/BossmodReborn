@@ -43,6 +43,7 @@ static partial class PyrosTests
         Glaukopis();
         GlaukopisNearbyEnemies();
         YingYang();
+        YingYangHecteyes();
         Skoll();
         Penthesilea();
         Console.WriteLine("Pyros mechanism checks passed.");
@@ -361,7 +362,55 @@ static partial class PyrosTests
         Check(e.AOEs().Single().Check(new(10, 0)) && !e.AOEs().Single().Check(new(16, 0)), "Ravening Shadow out");
         e.Finish();
         e.Cast(13325, 6);
-        Check(!e.AOEs().Single().Check(new(1, 0)) && e.AOEs().Single().Check(new(18, 0)), "Ravening Shadow in");
+        var donut = e.AOEs().Single();
+        Check(!donut.Check(new(6.9f, 0)) && donut.Check(new(8.1f, 0)) && donut.Check(new(29.9f, 0))
+            && !donut.Check(new(30.1f, 0)), "Ravening Shadow in");
+    }
+
+    private static void YingYangHecteyes()
+    {
+        using var e = new Encounter(0x2493);
+        var eyes = Enumerable.Range(0, 5).Select(i => e.Spawn(0x2509, pos: new(5, i))).ToArray();
+        var unrelated = e.Spawn(0x2508);
+        foreach (var eye in eyes)
+            eye.HitboxRadius = 1.2f;
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1402, default, 30, 0, 0, 0)));
+        var idle = e.AI();
+        Check(idle.ForbiddenZones.Count == 0 && idle.GoalZones.Sum(g => g(default)) < 0, "Avoid pulling idle hecteyes without blocking the arena");
+
+        e.Cast(13325, 6);
+        foreach (var eye in eyes)
+            e.Cast(14018, 3, eye);
+        var zones = e.AI().ForbiddenZones;
+        Check(zones.Count == 6 && zones.Any(z => z.shapeDistance.Contains(default))
+            && zones.All(z => !z.shapeDistance.Contains(new(-5, 0))), "Five Hex Eyes overlap Ravening Shadow with room to escape");
+        var circle = e.AOEs().Single(a => a.ActorID == eyes[0].InstanceID);
+        Check(circle.Check(new(11.19f, 0)) && !circle.Check(new(11.21f, 0)), "Hex Eye includes the caster hitbox");
+        e.World.Execute(new ActorState.OpDead(eyes[0].InstanceID, true));
+        e.Finish(eyes[1]);
+        e.World.Execute(new ActorState.OpDestroy(eyes[2].InstanceID));
+        Check(e.AI().ForbiddenZones.Count == 3, "Only dead, interrupted and removed Hex Eyes clear");
+        e.Hit(14018, eyes[3]);
+        e.Finish(eyes[3]);
+        e.Finish();
+        Check(e.AOEs().Single().ActorID == eyes[4].InstanceID, "Independent Hex Eye lifetimes");
+        e.Finish(eyes[4]);
+
+        e.Cast(14018, 3, unrelated);
+        eyes[1].FateID = 1402;
+        e.Cast(14018, 3, eyes[1]);
+        Check(e.AOEs().Length == 0, "Hex Eye is limited to non-FATE Pyros hecteyes");
+        e.Cast(14017, 10, eyes[4], e.Player);
+        var hints = new BossComponent.TextHints();
+        foreach (var component in e.Module.Components)
+            component.AddHints(0, e.Player, hints);
+        Check(hints.Any(h => h.Item1.Contains("Death Ray")) && e.AI().ForbiddenZones.Count == 0, "Death Ray is a targeted cast");
+        e.World.Execute(new ActorState.OpDead(eyes[4].InstanceID, true));
+        hints.Clear();
+        foreach (var component in e.Module.Components)
+            component.AddHints(0, e.Player, hints);
+        Check(!hints.Any(h => h.Item1.Contains("Death Ray")), "Death cancels the Death Ray warning");
     }
 
     private static void Skoll()

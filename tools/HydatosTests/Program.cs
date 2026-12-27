@@ -15,5 +15,6 @@ static void Run()
     BossMod.Service.Config.Initialize();
     FrostmaneTests.Run();
     DaphneTests.Run();
+    KingGoldemarTests.Run();
     OvniTests.Run();
 }

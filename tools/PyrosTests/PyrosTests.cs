@@ -41,6 +41,7 @@ static partial class PyrosTests
         MildewMissingCastEnd();
         LumberJack();
         Glaukopis();
+        GlaukopisNearbyEnemies();
         YingYang();
         Skoll();
         Penthesilea();
@@ -284,6 +285,60 @@ static partial class PyrosTests
         Check(e.AI().ForbiddenZones.Count == 2, "Concurrent Break III");
         e.Finish();
         Check(e.AOEs().Single().Check(new(11, 0)), "Little Break III survives boss cast end");
+        e.Finish(daughter);
+        e.Cast(13415, 4, origin: new(-10, 0));
+        e.Cast(13419, 3, daughter, origin: new(8, 0));
+        Check(e.AI().ForbiddenZones.Count == 2, "Little Tornado overlaps the boss's Tornado");
+        e.Finish();
+        var tornado = e.AOEs().Single();
+        Check(tornado.Origin == new WPos(8, 0) && tornado.Check(new(13.9f, 0)) && !tornado.Check(new(14.1f, 0)),
+            "Little Tornado uses the daughter's 6y ground target");
+        e.Finish(daughter);
+        e.World.Execute(new ActorState.OpIcon(daughter.InstanceID, 54, daughter.InstanceID));
+        e.Cast(13457, 0.5f, daughter);
+        e.Finish(daughter);
+        e.Hit(13418, daughter, e.Player);
+        Check(e.AI().ForbiddenZones.Count == 0, "The order marker and instant Little Rush create no ground hazard");
+    }
+
+    private static void GlaukopisNearbyEnemies()
+    {
+        using var e = new Encounter(0x2485);
+        var singha = e.Spawn(0x2504, pos: new(-10, 0));
+        var skatene = e.Spawn(0x2505, pos: new(6.4f, 0));
+        skatene.HitboxRadius = 1.6f;
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1401, default, 30, 0, 0, 0)));
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        e.World.Execute(new ActorState.OpCombat(skatene.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(skatene.InstanceID, 100));
+        var ai = e.AI();
+        Check(ai.ForbiddenZones.Count == 0 && ai.GoalZones.Sum(g => g(default)) < ai.GoalZones.Sum(g => g(new(-1, 0))),
+            "Avoid clipping a nearby skatene fighting someone else without blocking movement");
+        e.World.Execute(new ActorState.OpAggroPlayer(skatene.InstanceID, true));
+        Check(e.AI().GoalZones.Count == 0, "Stop trying to avoid pulling an engaged skatene");
+        e.Cast(13995, 3, singha, origin: new(-1, 0));
+        e.Cast(14000, 3.5f, skatene);
+        var earth = e.AOEs().Single(a => a.ActorID == singha.InstanceID);
+        var sleep = e.AOEs().Single(a => a.ActorID == skatene.InstanceID);
+        Check(earth.Origin == new WPos(-1, 0) && earth.Check(new(-1, 5.9f)) && !earth.Check(new(-1, 6.1f)),
+            "Broken Earth is centered on its 6y ground target");
+        Check(sleep.Check(new(6.4f, 9.5f)) && !sleep.Check(new(6.4f, 9.7f)) && sleep.Activation == e.World.FutureTime(3.5),
+            "Chirp includes the skatene's hitbox and uses its own timer");
+        Check(e.AI().ForbiddenZones.Count == 2, "Broken Earth and Chirp can overlap");
+        e.Finish(skatene);
+        e.Cast(13999, 3, skatene, origin: new(0, -8));
+        Check(e.AI().ForbiddenZones.Count == 2, "Two independent ground targets");
+        e.World.Execute(new ActorState.OpDestroy(singha.InstanceID));
+        var remaining = e.AOEs().Single();
+        Check(remaining.Origin == new WPos(0, -8) && remaining.Check(new(5.9f, -8)) && !remaining.Check(new(6.1f, -8)),
+            "The skatene's Tornado survives an interrupted Broken Earth");
+        e.Finish(skatene);
+        e.Cast(13995, 3, skatene);
+        Check(e.AI().ForbiddenZones.Count == 0, "Different enemy with the same action ID");
+        e.Finish(skatene);
+        skatene.FateID = 1401;
+        e.Cast(14000, 3.5f, skatene);
+        Check(e.AI().ForbiddenZones.Count == 0, "Only non-FATE skatenes use the nearby enemy handler");
     }
 
     private static void YingYang()

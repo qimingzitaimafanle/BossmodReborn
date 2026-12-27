@@ -144,12 +144,23 @@ sealed class RhinoAttack(BossModule module) : Components.SingleTargetCast(module
         }
     }
 
+    // First repeat observed 2.10-2.23s after the opener. Keep the earliest warning until
+    // the effect arrives, with a short timeout in case a packet is missing.
+    public override void Update()
+    {
+        if (_remaining > 0 && WorldState.CurrentTime > _next.AddSeconds(0.25d))
+        {
+            _remaining = 0;
+        }
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);
-        if (_remaining > 0 && _next >= WorldState.CurrentTime && Raid.FindSlot(_target) is var target && target >= 0)
+        if (_remaining > 0 && Raid.FindSlot(_target) is var target && target >= 0)
         {
-            hints.AddPredictedDamage(new BitMask().WithBit(target), _next, AIHints.PredictedDamageType.Tankbuster);
+            var activation = _next < WorldState.CurrentTime ? WorldState.CurrentTime : _next;
+            hints.AddPredictedDamage(new BitMask().WithBit(target), activation, AIHints.PredictedDamageType.Tankbuster);
         }
     }
 }

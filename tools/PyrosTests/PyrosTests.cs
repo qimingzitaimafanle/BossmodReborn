@@ -255,6 +255,21 @@ static partial class PyrosTests
             e.Hit(13505, target: e.Player);
         }
         Check(e.AI().PredictedDamage.Count == 0, "Rhino Attack cleanup");
+
+        e.Hit(13504, target: e.Player);
+        foreach (var delay in new[] { 2.23, 1.22, 1.17 })
+        {
+            e.Advance(delay);
+            var next = e.AI().PredictedDamage.Single();
+            Check(next.Players[0] && next.Type == AIHints.PredictedDamageType.Tankbuster && next.Activation >= e.World.CurrentTime,
+                "Rhino Attack stays imminent until each repeat resolves");
+            e.Hit(13505, target: e.Player);
+        }
+        Check(e.AI().PredictedDamage.Count == 0, "Delayed fourth hit clears immediately");
+        e.Hit(13504, target: e.Player);
+        e.Advance(2.5);
+        e.Hit(13505, target: e.Player);
+        Check(e.AI().PredictedDamage.Count == 0, "A missing repeat expires the sequence and a stray hit cannot restart it");
     }
 
     private static void Glaukopis()

@@ -1,5 +1,6 @@
 using BossMod;
 using BossMod.Components;
+using BossMod.Pathfinding;
 using BossMod.Stormblood.Foray.Hydatos.Ovni;
 using static Encounter;
 
@@ -129,6 +130,57 @@ static class OvniTests
         e.World.Execute(new ActorState.OpDead(boss.InstanceID, true));
         e.Advance(0.1f);
         Check(e.Active == null, "Ovni still active after death");
+        CheckPersonalBait();
         Console.WriteLine("Ovni checks passed");
+    }
+
+    static void CheckPersonalBait()
+    {
+        using var e = new Encounter(0x2685, 8060, 1424, 16);
+        var party = new List<Actor>();
+        foreach (var p in new WPos[] { new(0, 0), new(6, 0), new(-6, 0), new(0, -6) })
+        {
+            var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+            e.World.Execute(new ActorState.OpMove(other.InstanceID, p.ToVec4()));
+            party.Add(other);
+        }
+        e.Combat(true);
+        e.Cast(e.Boss, (uint)AID.IonShower, 5, target: e.Player);
+        Check(e.Active == null, "Remote Ovni activated");
+        e.Fate(1424);
+        var hints = e.Hints();
+        var bait = hints.GoalZones.Single();
+        Check(bait(new(0, 22)) > bait(new(0, -22)) && bait(new(0, -22)) > bait(default) && bait(new(0, 27)) == 0,
+            "Bait should prefer exposing fewer players within the remaining run distance");
+        hints.GoalZones.Add(AIHints.GoalSingleTarget(e.Boss.Position, 19, 1));
+        var path = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(path.Destination is { } dst && path.TimeToGoal < 4.5f && party.All(p => !p.Position.InCircle(dst, 20)),
+            "Melee goal pinned Ion Shower in the crowd");
+        var ogre = e.Spawn(0x26BF, 1.3f, 8044);
+        e.Cast(ogre, (uint)AID.PlainPound, 3, path.Destination!.Value);
+        var avoid = e.Hints();
+        var detour = NavigationDecision.Build(new(), e.World.CurrentTime, avoid, e.Player);
+        Check(detour.Destination is { } alt && !avoid.ForbiddenZones.Single().shapeDistance.Contains(alt),
+            "Bait overrode an active hazard");
+        e.Stop(ogre);
+        var oldScore = bait(new(0, 22));
+        e.World.Execute(new ActorState.OpMove(party[0].InstanceID, new WPos(0, 15).ToVec4()));
+        Check(bait(new(0, 22)) == oldScore && e.Hints().GoalZones.Single()(new(0, 22)) < oldScore, "Stale or mutable player snapshot");
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1424, new WPos(0, -14).ToVec3(), 25, 0, 0, 0)));
+        var bounded = e.Hints().GoalZones.Single();
+        Check(bounded(new(0, 22)) == 0 && bounded(new(0, -22)) > 0, "Bait steered out of the active FATE");
+        e.Advance(3);
+        Check(e.Hints().GoalZones.Single()(new(0, -22)) == 0, "Late bait retained an unreachable destination");
+        e.Hit(e.Boss, (uint)AID.IonShower, e.Player);
+        e.Stop(e.Boss);
+        for (var i = 0; i < 3; ++i)
+        {
+            Check(e.Hints().GoalZones.Count == 0, "Marked player kept baiting after stun");
+            e.CheckClear();
+            e.Hit(e.Boss, (uint)AID.IonStorm, e.Player);
+        }
+        Check(e.Module.Components.OfType<GenericStackSpread>().Single().Spreads.Count == 0, "Personal Ion Storm persisted");
+        e.Fate(1419);
+        Check(e.Active == null, "Ovni retained control in a different FATE");
     }
 }

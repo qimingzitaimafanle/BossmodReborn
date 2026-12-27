@@ -19,5 +19,6 @@ static void Run()
     DaphneTests.Run();
     KingGoldemarTests.Run();
     TristitiaTests.Run();
+    ProvenanceWatcherTests.Run();
     OvniTests.Run();
 }

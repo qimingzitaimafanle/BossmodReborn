@@ -13,6 +13,7 @@ public enum AID : uint
 {
     AutoAttack1 = 14926, // Boss->player, no cast, single-target
     AutoAttack2 = 15223, // Gorpokkur->player, no cast, single-target
+    AutoAttackMutated = 15180, // Gorpokkur->player, no cast, single-target
 
     SpellwindCast = 15031, // Boss->self, 4.0s cast, single-target
     SpellwindAOE = 15032, // Helper1->location, no cast, range 40 circle
@@ -26,8 +27,9 @@ public enum AID : uint
     Tentacle = 15034, // Boss->self, no cast, single-target
     TentacleFinish = 15044, // Tentacle->self, no cast, single-target
 
-    Mutation = 15142, // Gorpokkur->self, 5.0s cast, single-target
-    Spiritus = 15417 // Gorpokkur->self, 3.0s cast, range 5 60-degree cone
+    Mutation = 15142, // Gorpokkur->self, 5.0s cast, grows to R3
+    Spiritus = 15417, // Gorpokkur->self, 3.0s interruptible cast, range 5 60-degree cone, can inflict Dropsy
+    BullersDrop = 15487 // Gorpokkur->player, 3.0s cast, single-target after Mutation
 }
 
 public enum IconID : uint
@@ -42,6 +44,31 @@ class Wallop(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Wallop
 class ChillingGlare(BossModule module) : Components.CastGaze(module, (uint)AID.ChillingGlare);
 class Netherwater(BossModule module) : Components.StackWithIcon(module, (uint)IconID.Stackmarker, (uint)AID.Netherwater, 6, 4.9f, 4, 24);
 class Spiritus(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Spiritus, new AOEShapeCone(5, 30f.Degrees()));
+sealed class BullersDrop(BossModule module) : NearbySingleTargetCast(module, (uint)OID.Gorpokkur, (uint)AID.BullersDrop, "Single-target damage (Gorpokkur)");
+
+// Both casts target the caster. Use the enemy's combat target to avoid calling
+// for interrupts or announcing mutations on behalf of a different party.
+sealed class SpiritusInterrupt(BossModule module) : Components.CastInterruptHint(module, (uint)AID.Spiritus, hintExtra: "Spiritus can inflict Dropsy", showNameInHint: true)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Interruptible && caster.OID == (uint)OID.Gorpokkur && Raid.FindSlot(caster.TargetID) is >= 0 and < PartyState.MaxPartySize)
+        {
+            base.OnCastStarted(caster, spell);
+        }
+    }
+}
+
+sealed class Mutation(BossModule module) : Components.CastHint(module, (uint)AID.Mutation, "Gorpokkur is mutating!")
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == WatchedAction && caster.OID == (uint)OID.Gorpokkur && Raid.FindSlot(caster.TargetID) is >= 0 and < PartyState.MaxPartySize)
+        {
+            Casters.Add(caster);
+        }
+    }
+}
 
 class DaphneStates : StateMachineBuilder
 {
@@ -54,7 +81,10 @@ class DaphneStates : StateMachineBuilder
             .ActivateOnEnter<Wallop>()
             .ActivateOnEnter<ChillingGlare>()
             .ActivateOnEnter<Netherwater>()
-            .ActivateOnEnter<Spiritus>();
+            .ActivateOnEnter<Spiritus>()
+            .ActivateOnEnter<SpiritusInterrupt>()
+            .ActivateOnEnter<Mutation>()
+            .ActivateOnEnter<BullersDrop>();
     }
 }
 

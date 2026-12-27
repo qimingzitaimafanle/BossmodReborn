@@ -88,16 +88,7 @@ sealed class HeavyTailSwing(BossModule module) : Components.GenericAOEs(module, 
 
 sealed class CatchingClaws(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CatchingClaws, new AOEShapeCone(8f, 45f.Degrees()));
 
-sealed class FrumiousJaws(BossModule module) : Components.SingleTargetCast(module, (uint)AID.FrumiousJaws, "Single-target damage (Northern Tiger)", AIHints.PredictedDamageType.None)
-{
-    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
-    {
-        if (spell.Action.ID == WatchedAction && Raid.FindSlot(spell.TargetID) is >= 0 and < PartyState.MaxPartySize)
-        {
-            Casters.Add(caster);
-        }
-    }
-}
+sealed class FrumiousJaws(BossModule module) : NearbySingleTargetCast(module, (uint)OID.NorthernTiger, (uint)AID.FrumiousJaws, "Single-target damage (Northern Tiger)");
 
 sealed class FrostmaneStates : StateMachineBuilder
 {
@@ -119,6 +110,10 @@ sealed class FrostmaneStates : StateMachineBuilder
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.EurekaNM, GroupID = 639, NameID = 1416, SortOrder = 6)]
 public sealed class Frostmane(WorldState ws, Actor primary) : SimpleBossModule(ws, primary)
 {
+    // Frostmane can be in combat and visible while the player fights other enemies outside the FATE.
+    protected override bool CheckPull() => base.CheckPull() && WorldState.Client.ActiveFate.ID == Info?.NameID;
+    public override bool CheckReset() => base.CheckReset() || WorldState.Client.ActiveFate.ID != Info?.NameID;
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);

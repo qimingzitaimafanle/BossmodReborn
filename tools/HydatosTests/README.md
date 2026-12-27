@@ -1,0 +1,15 @@
+# Hydatos offline checks
+
+Build the x64 Release version of BossModReborn first. Run these commands from the repository root with the .NET 10 SDK.
+
+```powershell
+$env:DOTNET_PROCESSOR_COUNT = '2'
+dotnet build tools/HydatosTests/HydatosTests.csproj -c Release -m:1
+dotnet tools/HydatosTests/bin/Release/net10.0-windows10.0.26100.0/HydatosTests.dll
+```
+
+Set `DALAMUD_HOME` to override the Dalamud SDK directory. Pass `-p:BmrDir=...` to the build command to select a different plugin build.
+
+The tests send synthetic world-state events through the built plugin's module manager. They check Frostmane's FATE entry and exit, mid-cast recovery, range changes, charge, target priorities and Northern Tiger attacks. They also check Gorpokkur casts alongside Daphne's mechanics, including interruption, party targeting and cleanup. A failed check exits with an exception. The tests need no game client, account, recordings or game data.
+
+When checking local recordings separately, compare the player's active FATE with the boss's combat interval. Frostmane can be visible and casting while the player is outside the event. In that case the module should stay inactive and automatic hints should remain available.

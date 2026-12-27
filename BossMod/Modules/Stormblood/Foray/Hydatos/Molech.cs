@@ -4,7 +4,8 @@ public enum OID : uint
 {
     Boss = 0x275D, // R6.0
     Adulator = 0x275E, // R2.8
-    HydatosTsanahale = 0x26AA // R1.2
+    HydatosTsanahale = 0x26AA, // R1.2
+    ValNullchu = 0x26B2 // R6.0
 }
 
 public enum AID : uint
@@ -19,7 +20,9 @@ public enum AID : uint
     W111TonzeSwingAdds = 14979, // Adulator->self, 3.0s cast, range 13 circle, Down for the Count
     W111TonzeSwingBig = 14974, // Boss->self, 4.0s cast, range 20 circle, knockback 10
     ZoomIn = 14980, // Adulator->location, 3.0s cast, width 8 rect charge, Down for the Count
-    WingsOfWoe = 15276 // HydatosTsanahale->player, 4.0s interruptible cast, range 6 circle
+    WingsOfWoe = 15276, // HydatosTsanahale->player, 4.0s interruptible cast, range 6 circle
+    Deeproot = 15295, // ValNullchu->player, 3.0s cast, range 6 circle
+    OdiousAir = 15296 // ValNullchu->self, 4.0s cast, range 8 120-degree cone
 }
 
 class W11TonzeSwipe(BossModule module) : Components.SimpleAOEs(module, (uint)AID.W11TonzeSwipe, Molech.Swipe);
@@ -47,6 +50,60 @@ sealed class WingsOfWoeInterrupt(BossModule module) : Components.CastInterruptHi
     }
 }
 
+sealed class Deeproot(BossModule module) : Components.BaitAwayCast(module, (uint)AID.Deeproot, 6f, endsOnCastEvent: true)
+{
+    // Damage can arrive over three seconds after the cast bar disappears. Follow the target until impact.
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster.OID == (uint)OID.ValNullchu)
+        {
+            CurrentBaits.RemoveAll(b => b.Source == caster);
+            base.OnCastStarted(caster, spell);
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == WatchedAction && spell.NPCRemainingTime > ActorCastInfo.NPCFinishDelay)
+            CurrentBaits.RemoveAll(b => b.Source == caster);
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        var baits = ActiveBaits;
+        foreach (var bait in baits)
+        {
+            if (bait.Target == actor)
+            {
+                base.AddAIHints(slot, actor, assignment, hints);
+                return;
+            }
+        }
+
+        foreach (var bait in baits)
+        {
+            // Leave a yard for movement between path updates. The visible damage radius stays at six.
+            hints.AddForbiddenZone(new SDCircle(bait.Target.Position, 7f), bait.Activation);
+            var targetSlot = Raid.FindSlot(bait.Target.InstanceID);
+            if (targetSlot is >= 0 and < PartyState.MaxPartySize)
+                hints.AddPredictedDamage(new BitMask().WithBit(targetSlot), bait.Activation, DamageType);
+        }
+    }
+
+    public override void Update()
+    {
+        for (var i = CurrentBaits.Count - 1; i >= 0; --i)
+        {
+            var bait = CurrentBaits[i];
+            if (bait.Source.IsDeadOrDestroyed || bait.Target.IsDeadOrDestroyed || bait.Activation.AddSeconds(3.5) < WorldState.CurrentTime)
+                CurrentBaits.RemoveAt(i);
+        }
+    }
+}
+
+sealed class OdiousAir(BossModule module) : Components.SimpleAOEs(module, (uint)AID.OdiousAir, new AOEShapeCone(8f, 60f.Degrees()));
+sealed class AvoidValNullchuPulls(BossModule module) : AvoidSplashPulls(module, (uint)OID.ValNullchu);
+
 class MolechStates : StateMachineBuilder
 {
     public MolechStates(Molech module) : base(module)
@@ -64,6 +121,9 @@ class MolechStates : StateMachineBuilder
             .ActivateOnEnter<ZoomIn>()
             .ActivateOnEnter<WingsOfWoe>()
             .ActivateOnEnter<WingsOfWoeInterrupt>()
+            .ActivateOnEnter<Deeproot>()
+            .ActivateOnEnter<OdiousAir>()
+            .ActivateOnEnter<AvoidValNullchuPulls>()
             .Raw.Update = () => module.BossDead && !module.AdulatorsCasting;
     }
 }

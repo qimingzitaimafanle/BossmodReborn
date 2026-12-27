@@ -24,6 +24,7 @@ The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfind
 
 The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.
 
+The Daphne checks exercise Spellwind and gaze range, concurrent tentacles and cross attacks, delayed Netherwater resolution for a solo player, unreachable or unsafe stack targets and ambient enemies.
 The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 

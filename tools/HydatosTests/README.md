@@ -18,6 +18,8 @@ The Molech checks cover knockback shapes, orders, charge endpoints, overlapping 
 
 The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate.
 
+The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.
+
 The Ovni checks cover solo and party targeting, the initial Ion Shower hit and stun, the timing and cleanup of all three Ion Storm pulses, mid-mechanic entry, pull distance, Megastorm's safe center, targeted circles, cone angle, dispel and Vitriolic Barrage range.
 
 When checking local recordings separately, compare the player's active FATE with the boss's combat interval. Frostmane can be visible and casting while the player is outside the event. In that case the module should stay inactive and automatic hints should remain available.

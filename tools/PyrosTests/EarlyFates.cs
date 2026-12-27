@@ -89,6 +89,83 @@ static partial class PyrosTests
         e.Hit(13559, target: e.Player);
         e.Advance(4);
         Check(e.AI().PredictedDamage.Count == 0, "Slapstick timeout");
+        Valkings();
+        LingeringHeatGaze();
+    }
+
+    private static void Valkings()
+    {
+        using var e = new Encounter(0x2487);
+        var first = e.Spawn(0x24E8, pos: new(5.4f, 0));
+        first.HitboxRadius = 0.5f;
+        var second = e.Spawn(0x24E8, pos: new(-8, 0));
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        Check(e.AI().GoalZones.Count == 0, "No steering outside the FATE");
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1391, default, 30, 0, 0, 0)));
+        var hints = e.AI();
+        Check(hints.ForbiddenZones.Count == 0 && hints.ForcedDestination == null && hints.ForcedMovement == null && hints.ForcedTarget == null,
+            "Nearby Valkings must not block movement or force targeting");
+        Check(hints.GoalZones.Sum(g => g(default)) < hints.GoalZones.Sum(g => g(new(-1, 0)))
+            && e.Module.CalculateHintsForRaidMember(0, e.Player).Count == 1, "Avoid 5y splash including the enemy hitbox");
+        var route = BossMod.Pathfinding.NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(route.Destination is { } dest && !AIHints.TargetInAOECircle(first, dest, 5) && !AIHints.TargetInAOECircle(second, dest, 5),
+            "A nearby splash-free position is reachable");
+        hints.AddForbiddenZone(new SDInvertedCircle(first.Position, 2f), e.World.FutureTime(3));
+        route = BossMod.Pathfinding.NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(route.Destination is { } escape && escape.InCircle(first.Position, 2f), "A real hazard takes priority over avoiding splash");
+        e.World.Execute(new ActorState.OpCombat(first.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(first.InstanceID, 100));
+        Check(e.AI().GoalZones.Sum(g => g(default)) < 0, "Fighting another group does not make a Valking safe to hit");
+        e.World.Execute(new ActorState.OpAggroPlayer(first.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(first.InstanceID, e.Player.InstanceID));
+        e.World.Execute(new ActorState.OpDead(second.InstanceID, true));
+        Check(e.AI().GoalZones.Count == 0 && e.Module.CalculateHintsForRaidMember(0, e.Player).Single().Item1.Contains("mitigate"),
+            "Warn for actual attackers without kiting them or dead mobs");
+        e.World.Execute(new ActorState.OpDead(second.InstanceID, false));
+        e.Cast(13796, 3, first, origin: new(3, 0));
+        var axe = e.AOEs().Single();
+        Check(axe.Origin == new WPos(3, 0) && axe.Check(new(3, 4.4f)) && !axe.Check(new(3, 4.6f))
+            && axe.Check(new(4.9f, 2)) && !axe.Check(new(5.1f, 2)), "Raging Axe uses the cast location and 4.5y 90-degree cone");
+        e.Cast(13796, 3.6f, second);
+        e.Cast(13558, 5, target: e.Player);
+        var zones = e.AI().ForbiddenZones;
+        Check(zones.Count == 3 && zones.Any(z => z.activation == e.World.FutureTime(3))
+            && zones.Any(z => Math.Abs((z.activation - e.World.FutureTime(3.6)).TotalSeconds) < 0.001),
+            "Both Raging Axes and Tag remain hard hazards");
+        e.Finish(first);
+        e.World.Execute(new ActorState.OpDestroy(second.InstanceID));
+        Check(e.AI().ForbiddenZones.Count == 1 && e.AOEs().Length == 0, "Cancelled and despawned axes clear independently");
+    }
+
+    private static void LingeringHeatGaze()
+    {
+        using var e = new Encounter(0x2487);
+        var a = e.Spawn(0x258C);
+        var b = e.Spawn(0x258D);
+        e.Cast(13553, 3, a);
+        e.Advance(0.5);
+        e.Cast(13553, 3, b);
+        var expected = e.AOEs().Select(c => c.Activation).ToArray();
+        e.Cast(13554, 3);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.World.Execute(new ActorState.OpCombat(e.Boss.InstanceID, false));
+        e.Advance(1);
+        Check(e.Manager.ActiveModule == e.Module && e.AI().ForbiddenZones.Select(z => z.activation).SequenceEqual(expected),
+            "Only the two add casts survive boss death, without restarting their timers");
+        e.Finish(a);
+        e.Advance(0.1);
+        Check(e.AOEs().Single().ActorID == b.InstanceID, "Second cone survives the first cast end");
+        e.Finish(b);
+        e.Advance(0.1);
+        Check(e.Module.StateMachine.ActiveState == null, "Return to generic avoidance after the last cone");
+
+        using var timeout = new Encounter(0x2487);
+        timeout.Cast(13648, 3, timeout.Spawn(0x258C));
+        timeout.World.Execute(new ActorState.OpDead(timeout.Boss.InstanceID, true));
+        timeout.Advance(0.1);
+        Check(timeout.AOEs().Single().Check(new(0, 7)), "An add donut can also linger");
+        timeout.Advance(4);
+        Check(timeout.Module.StateMachine.ActiveState == null, "Lost add cast end cannot keep the module alive");
     }
 
     private static void Askalaphos()

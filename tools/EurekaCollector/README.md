@@ -33,7 +33,7 @@ git -C EurekaNM-Data add -- samples/Pyros
 git -C EurekaNM-Data diff --cached --name-only
 ```
 
-把上面的岛名替换成分配给你的岛，检查暂存区只有自己新增的规范样本。如果 `written 0` 且没有新增文件，直接结束。否则提交并同步。
+把上面的岛名替换成分配给你的岛，检查暂存区只有自己新增的规范样本。如果 `written 0` 且没有新增文件，直接结束。否则提交并同步。更新工具时先对两个干净的克隆执行 `git pull --ff-only`，以便识别新版的可选字段。工具从同一回放补充缺失字段时会保留原文件名，只有原内容逐字节匹配才可补录。旧样本批量补录由维护者统一提交。
 
 ```powershell
 git -C EurekaNM-Data commit -m "Add Pyros NM observations"
@@ -52,6 +52,8 @@ git -C EurekaNM-Data push origin HEAD:main
 - `events` 中 `actor` 只在单份样本内表示 NPC 序号，`oid` 为 BNpcBase，`nameId` 为 BNpcName。施法分身与本体可能同名，注意核对 `spawn.type`、`targetable` 与 `maxHP`。没有角色名、个人 ID、聊天、原始时间或源文件路径。
 - `t` 以本场首个 NPC 事件为零点，单位毫秒。`pos` 和 `aim` 为世界 X、Z，`facing` 和 `direction` 为弧度。`target` 仅为类型。非地面技能的 `aim` 可能没有意义。
 - `cast` 使用原始 `duration` 和 `elapsed` 毫秒值，`castEnd` 是读条状态消失，可能被打断。`effect` 为结算事件，可与开始读条的实际施法者不同。没有 `death` 不能推断结果。
+- `radius` 是 NPC 首次出现时的碰撞半径。大小变化后请读 `activeRadius ?? radius` 获取当前半径。`interruptible` 是本次读条的可打断标记。旧样本未提供此标记时记为未知。
+- `targetIndicators` 与 `hitIndicators` 为从零起的 `indicators` 数组下标，分别表示过去 15 秒内同一主目标或结算目标收到的标记。只比较回放内能精确匹配的对象，销毁后清空关联。下标仅指向标记事件，不能用作玩家标识。目标相同不足以证明某个标记由该技能产生。
 - `damageExtent` 仅汇总能在同帧对象表匹配到的伤害目标。距离、横向偏移以施法者为原点，`maxAngle` 是相对结算朝向的最大绝对角度（度）。只反映命中的位置，不说明安全区边界，也不适用于直接推断地面技能的半径。
 - `effects` 中 `kb:行号:附加距离` 表示击退，`status:编号` 和 `self:编号` 分别表示施加给目标和自身的状态。`candidate` 表示无 FATE 标签的临近辅助施法者。`indicators` 只保留附近玩家出现标记的相对时间和标记编号。两者都需额外证据才能归因。
 - `actions` 来自当前本地英文游戏表，不保证等同于旧回放发生时的版本。`CastType`、`EffectRange`、`XAxisModifier`、`Omen` 要与施法者碰撞半径、时序、实际结算交叉核对。无法匹配目标或没看到命中时，保留未知。

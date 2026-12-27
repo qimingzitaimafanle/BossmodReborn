@@ -11,7 +11,8 @@ sealed record Observation(int T, string Kind, uint Id, int Actor, uint Oid, uint
     float[] Pos, float Radius, float Facing, string? Target = null, float[]? Aim = null,
     float? Direction = null, int? Duration = null, int? Elapsed = null, int? Hits = null,
     string[]? Effects = null, uint? Extra = null, bool? Candidate = null, SpawnInfo? Spawn = null,
-    HitExtent? DamageExtent = null);
+    HitExtent? DamageExtent = null, bool? Interruptible = null, float? ActiveRadius = null,
+    int[]? TargetIndicators = null, int[]? HitIndicators = null);
 
 sealed class EncounterScan
 {
@@ -51,6 +52,7 @@ sealed class EncounterScan
         public uint MaxHP = op.HPMP.MaxHP;
         public uint LastCast;
         public readonly float Radius = op.HitboxRadius;
+        public float ActiveRadius = op.HitboxRadius;
         public Vector4 Pos = op.PosRot;
         // Several invisible casters share the exact BNpcName and have real HP.
         // Require the name match to be targetable at least once in this sample.
@@ -67,6 +69,8 @@ sealed class EncounterScan
         public readonly Dictionary<Npc,int> Indices = [];
         public readonly List<Observation> Events = [];
         public readonly List<Indicator> Indicators = [];
+        // Only the indices into Indicators can leave memory, never these keys.
+        public readonly Dictionary<ulong,List<int>> Markers = [];
     }
     private readonly Dictionary<ulong,Npc> _npcs = [];
     private readonly Dictionary<ulong,Vector4> _players = [];
@@ -95,7 +99,7 @@ sealed class EncounterScan
                 break;
             case ActorState.OpCreate c:
                 _npcs.Remove(c.InstanceID);
-                _players.Remove(c.InstanceID);
+                DropPlayer(c.InstanceID);
                 // Subkind can vary between patches. The high byte is ObjectKind.
                 if (((ushort)c.Type >> 8) == ((ushort)ActorType.Player >> 8)) _players[c.InstanceID] = c.PosRot;
                 if (c.Type is ActorType.Enemy or ActorType.Part or ActorType.Helper)
@@ -106,7 +110,7 @@ sealed class EncounterScan
                 }
                 break;
             case ActorState.OpDestroy d:
-                _players.Remove(d.InstanceID);
+                DropPlayer(d.InstanceID);
                 _npcs.Remove(d.InstanceID);
                 break;
             case ActorState.OpMove m:
@@ -120,10 +124,10 @@ sealed class EncounterScan
                 VisitNpc(actor, a);
                 break;
             case ActorState.OpIcon i when _players.TryGetValue(i.InstanceID, out var p):
-                MarkNearby(p, "icon", i.IconID);
+                MarkNearby(i.InstanceID, p, "icon", i.IconID);
                 break;
             case ActorState.OpVFX v when _players.TryGetValue(v.InstanceID, out var p):
-                MarkNearby(p, "vfx", v.VfxID);
+                MarkNearby(v.InstanceID, p, "vfx", v.VfxID);
                 break;
             case ActorState.OpTether t when _players.ContainsKey(t.InstanceID) &&
                 _npcs.TryGetValue(t.Value.Target, out var to):
@@ -147,9 +151,36 @@ sealed class EncounterScan
         return fate;
     }
 
-    private void MarkNearby(Vector4 p, string kind, uint id)
+    private void DropPlayer(ulong actor)
     {
-        if (_fights.TryGetValue(NearbyFate(p), out var fight)) fight.Indicators.Add(new(_time,kind,id));
+        if (_players.Remove(actor))
+            foreach (var f in _fights.Values) f.Markers.Remove(actor);
+    }
+
+    private void MarkNearby(ulong actor, Vector4 p, string kind, uint id)
+    {
+        if (!_fights.TryGetValue(NearbyFate(p), out var fight)) return;
+        if (!fight.Markers.TryGetValue(actor, out var list)) fight.Markers[actor] = list = [];
+        list.Add(fight.Indicators.Count);
+        fight.Indicators.Add(new(_time,kind,id));
+    }
+
+    private int[]? Linked(Encounter fight, ulong target, List<ActorCastEvent.Target>? hits = null)
+    {
+        if (fight.Markers.Count == 0) return null;
+        SortedSet<int>? matches = null;
+        void Check(ulong actor)
+        {
+            if (!fight.Markers.TryGetValue(actor, out var indices)) return;
+            foreach (var index in indices)
+                if (_time - fight.Indicators[index].T is >=0 and <=15000)
+                    (matches ??= []).Add(index);
+        }
+        if (hits != null)
+            foreach (var hit in hits) Check(hit.ID);
+        else
+            Check(target);
+        return matches?.ToArray();
     }
 
     private void VisitNpc(Npc npc, ActorState.Operation op)
@@ -159,7 +190,8 @@ sealed class EncounterScan
             case ActorState.OpCastInfo { Value: { } cast } when cast.IsSpell():
                 npc.LastCast = cast.Action.ID;
                 Add(npc, "cast", cast.Action.ID, Target(op.InstanceID,cast.TargetID), XZ(cast.Location),
-                    Round(cast.Rotation.Rad), (int)MathF.Round(cast.TotalTime*1000), (int)MathF.Round(cast.ElapsedTime*1000));
+                    Round(cast.Rotation.Rad), (int)MathF.Round(cast.TotalTime*1000), (int)MathF.Round(cast.ElapsedTime*1000),
+                    interruptible:cast.Interruptible, targetID:cast.TargetID);
                 break;
             case ActorState.OpCastInfo { Value: null } when npc.LastCast != 0:
                 Add(npc, "castEnd", npc.LastCast);
@@ -200,7 +232,11 @@ sealed class EncounterScan
                 }
                 Add(npc, "effect", hit.Action.ID, Target(op.InstanceID, hit.MainTargetID), XZ(hit.TargetPos),
                     Round(hit.Rotation.Rad), hits:hit.Targets.Count, effects:effects.ToArray(),
-                    extent:count==0 ? null : new(count,Round(min),Round(max),Round(angle),Round(lateral)));
+                    extent:count==0 ? null : new(count,Round(min),Round(max),Round(angle),Round(lateral)),
+                    targetID:hit.MainTargetID, hitTargets:hit.Targets);
+                break;
+            case ActorState.OpSizeChange size:
+                npc.ActiveRadius = size.HitboxRadius;
                 break;
             case ActorState.OpHPMP h:
                 npc.MaxHP = h.HPMP.MaxHP;
@@ -237,7 +273,8 @@ sealed class EncounterScan
     }
 
     private void Add(Npc npc, string kind, uint id, string? target=null, float[]? aim=null, float? direction=null,
-        int? duration=null, int? elapsed=null, int? hits=null, string[]? effects=null, uint? extra=null, HitExtent? extent=null)
+        int? duration=null, int? elapsed=null, int? hits=null, string[]? effects=null, uint? extra=null, HitExtent? extent=null,
+        bool? interruptible=null, ulong targetID=0, List<ActorCastEvent.Target>? hitTargets=null)
     {
         var fate = npc.Fate;
         if (!Primary.ContainsKey(fate))
@@ -253,7 +290,9 @@ sealed class EncounterScan
         if (!fight.Indices.TryGetValue(npc,out var index)) fight.Indices[npc] = index = fight.Indices.Count+1;
         fight.Events.Add(new(_time,kind,id,index,npc.Oid,npc.NameId,[Round(npc.Pos.X),Round(npc.Pos.Z)],
             Round(npc.Radius),Round(npc.Pos.W),target,aim,direction,duration,elapsed,hits,effects,extra,npc.Fate==0 ? true : null,
-            kind=="spawn" ? new(npc.Type.ToString(),npc.Targetable,npc.MaxHP) : null, extent));
+            kind=="spawn" ? new(npc.Type.ToString(),npc.Targetable,npc.MaxHP) : null, extent, interruptible,
+            npc.ActiveRadius!=npc.Radius ? Round(npc.ActiveRadius) : null,
+            targetID!=0 ? Linked(fight,targetID) : null, hitTargets!=null ? Linked(fight,0,hitTargets) : null));
     }
 
     public IEnumerable<Fight> Fights()

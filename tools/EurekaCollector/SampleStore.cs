@@ -38,10 +38,17 @@ sealed class SampleStore(string root, GameData? game)
         return actions;
     }
 
-    // The same observation has the same name with and without optional sheet data.
+    // Optional enrichments can be recovered from the same recording later.
+    // Preserve v1 filenames, including for replays shared by different collectors.
+    private static List<Observation> OriginalEvents(Sample sample) =>
+        sample.Events.Select(e => e with
+        {
+            Interruptible=null, ActiveRadius=null, TargetIndicators=null, HitIndicators=null
+        }).ToList();
+
     private static string Fingerprint(Sample sample)
     {
-        var core = new { sample.Schema, sample.Zone, sample.Fate, sample.Bosses, sample.Events, sample.Indicators };
+        var core = new { sample.Schema, sample.Zone, sample.Fate, sample.Bosses, Events=OriginalEvents(sample), sample.Indicators };
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(core, Json)))[..24];
     }
 
@@ -51,12 +58,17 @@ sealed class SampleStore(string root, GameData? game)
         var directory = Path.Combine(root,"samples",island,fight.Fate.ToString());
         Directory.CreateDirectory(directory);
         var file = Path.Combine(directory,Fingerprint(sample)+".json");
+        var data = JsonSerializer.SerializeToUtf8Bytes(sample,Json);
         var upgrade = false;
         if (File.Exists(file))
         {
-            // Only enrich an exact pre-existing sample without its optional Action rows.
-            if (sample.Actions.Count == 0 ||
-                !File.ReadAllBytes(file).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(sample with { Actions = [] },Json)))
+            // Only upgrade a byte-for-byte match for the unannotated observation.
+            // Never replace a different game sheet, a hand edit, or a richer record.
+            var previous = File.ReadAllBytes(file);
+            if (previous.AsSpan().SequenceEqual(data)) return false;
+            var original = sample with { Events=OriginalEvents(sample) };
+            bool Matches(Sample candidate) => previous.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(candidate,Json));
+            if (!Matches(original) && !Matches(original with {Actions=[]}) && !Matches(sample with {Actions=[]}))
                 return false;
             upgrade = true;
         }
@@ -64,7 +76,7 @@ sealed class SampleStore(string root, GameData? game)
         var temp = file+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(sample,Json));
+            File.WriteAllBytes(temp,data);
             try { File.Move(temp,file,upgrade); }
             catch (IOException) when (!upgrade && File.Exists(file)) { return false; }
             return true;
@@ -98,7 +110,7 @@ sealed class SampleStore(string root, GameData? game)
                     parts[2] != Fingerprint(sample)+".json" ||
                     !data.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(sample,Json)) ||
                     !sample.Events.Any(e=>e.Kind is "cast" or "effect" && e.Candidate!=true) ||
-                    sample.Events.Any(e=>!Valid(e)) ||
+                    sample.Events.Any(e=>!Valid(e,sample.Indicators)) ||
                     sample.Indicators.Any(i=>i.Kind is not ("icon" or "vfx")))
                     throw new InvalidDataException();
                 if (sample.Actions.Count>0 && (_sheet == null || !sample.Actions.SequenceEqual(Lookup(sample.Events))))
@@ -115,12 +127,20 @@ sealed class SampleStore(string root, GameData? game)
         return rejected==0 && count>0 ? 0 : 3;
     }
 
-    private static bool Valid(Observation e) =>
+    private static bool Valid(Observation e, Indicator[] indicators) =>
         e.Actor > 0 && e.Pos.Length == 2 && e.Aim is null or {Length:2} &&
+        (e.Interruptible == null || e.Kind == "cast") &&
+        (e.ActiveRadius == null || e.ActiveRadius is >=0 and <1000) &&
+        (e.TargetIndicators == null || (e.Kind is "cast" or "effect" && Links(e.TargetIndicators,e.T,indicators))) &&
+        (e.HitIndicators == null || (e.Kind=="effect" && Links(e.HitIndicators,e.T,indicators))) &&
         e.Kind is "cast" or "castEnd" or "effect" or "spawn" or "combat" or "targetable" or "model"
             or "death" or "timeline" or "status" or "tether" or "icon" or "vfx" or "tetherFromPlayer" &&
         e.Target is null or "none" or "self" or "player" or "npc" or "unknown" &&
         e.Spawn?.Type is null or "Enemy" or "Part" or "Helper" &&
         (e.Effects == null || e.Effects.All(n => Enum.TryParse<ActionEffectType>(n,out var value) && value.ToString()==n ||
             Regex.IsMatch(n,@"\A(?:(?:status|self):[0-9]{1,5}|kb:[0-9]{1,5}:[0-9]{1,3})\z")));
+
+    private static bool Links(int[] indices, int time, Indicator[] indicators) =>
+        indices.Length>0 && indices.SequenceEqual(indices.Distinct().Order()) &&
+        indices.All(i=>i>=0 && i<indicators.Length && (long)time-indicators[i].T is >=0 and <=15000);
 }

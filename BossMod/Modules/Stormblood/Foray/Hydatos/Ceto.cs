@@ -35,8 +35,71 @@ public enum AID : uint
     FireToss = 15449, // HydatosDelphyne->player, 3.0s cast, range 5 circle around target
 }
 
+public enum SID : uint { StoneCurse = 1417 }
 sealed class SickleStrike(BossModule module) : Components.SingleTargetCast(module, (uint)AID.SickleStrike);
-sealed class Petrifaction(BossModule module) : Components.CastGazes(module, [(uint)AID.PetrifactionBoss, (uint)AID.PetrifactionAdds], range: 50f);
+sealed class Petrifaction(BossModule module) : Components.CastGazes(module, [(uint)AID.PetrifactionBoss, (uint)AID.PetrifactionAdds], range: 50f)
+{
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+        if (actor.FindStatus(SID.StoneCurse, WorldState.CurrentTime) != null)
+        {
+            hints.Add("Stone Curse! Any damage is lethal!");
+            return;
+        }
+        var boss = Module.PrimaryActor;
+        if (actor.TargetID != boss.InstanceID || boss.IsDeadOrDestroyed)
+            return;
+        foreach (ref readonly var eye in ActiveEyes(slot, actor))
+            if (eye.ActorID != boss.InstanceID && eye.Activation <= WorldState.FutureTime(1d) &&
+                eye.Position.InCircleCone(actor.Position, eye.Range, actor.DirectionTo(boss), 45f.Degrees()))
+            {
+                hints.Add("Hold attacks on Ceto until the gaze resolves!");
+                break;
+            }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        var eyes = ActiveEyes(slot, actor);
+        var boss = Module.PrimaryActor;
+        if (!EnableHints || eyes.Length != 3 || actor.Role is not (Role.Tank or Role.Melee) || !actor.InCombat || actor.IsDeadOrDestroyed ||
+            actor.TargetID != boss.InstanceID || boss.TargetID == actor.InstanceID || !boss.IsTargetable || boss.IsDeadOrDestroyed ||
+            actor.DistanceToHitbox(boss) > 3f || actor.CastInfo != null || actor.FindStatus(SID.StoneCurse, WorldState.CurrentTime) != null)
+            return;
+
+        var first = eyes[0].Activation;
+        foreach (ref readonly var eye in eyes)
+        {
+            if (eye.ActorID == boss.InstanceID || !actor.Position.InCircle(eye.Position, eye.Range))
+                return;
+            if (eye.Activation < first)
+                first = eye.Activation;
+        }
+        // An attack can turn the player back towards Ceto. Prefer a melee position reachable before the final facing lock.
+        var reach = WorldState.Client.MoveSpeed * ((float)(first - WorldState.CurrentTime).TotalSeconds - 0.5f);
+        if (reach <= 0 || CanFaceCeto(actor.Position, boss.Position, eyes))
+            return;
+
+        var origin = actor.Position;
+        var target = boss.Position;
+        var melee = boss.HitboxRadius + 3f;
+        var sources = eyes.ToArray();
+        hints.GoalZones.Add(p => p.InCircle(origin, reach) && p.InCircle(target, melee) && !p.InCircle(target, 1.5f) &&
+            CanFaceCeto(p, target, sources) ? 0.25f : 0f);
+    }
+
+    // Give attacks five degrees of slack when scoring positions. The gaze itself still uses 45 degrees.
+    private static bool CanFaceCeto(WPos pos, WPos target, ReadOnlySpan<Eye> eyes)
+    {
+        var facing = (target - pos).Normalized();
+        foreach (ref readonly var eye in eyes)
+            if (eye.Position.InCircleCone(pos, eye.Range, facing, 50f.Degrees()))
+                return false;
+        return true;
+    }
+}
 sealed class AbyssalReaper(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AbyssalReaper, 18f);
 sealed class CircleOfFlames(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CircleOfFlames, 5f);
 sealed class TailSlap(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TailSlap, new AOEShapeCone(12f, 60f.Degrees()));

@@ -27,6 +27,7 @@ static class CetoTests
             e.Hints(mob, AIHints.Enemy.PriorityForbidden).FindEnemy(mob)?.Priority == AIHints.Enemy.PriorityForbidden,
             "Ceto priorities overrode an exclusion");
         CheckGazes(e);
+        CheckGazePositioning();
         CheckPulls(e);
         CheckBaits(e, mob);
         CheckTail(e, mob);
@@ -60,6 +61,93 @@ static class CetoTests
         foreach (var slave in slaves)
             e.Stop(slave);
         Check(e.Hints().ForbiddenDirections.Count == 0, "Gaze lingered");
+    }
+
+    static void CheckGazePositioning()
+    {
+        using var e = new Encounter(0x2765, 7955, 1421, 5);
+        e.Fate(1421);
+        e.Combat(true);
+        var player = e.Player;
+        var boss = e.Boss;
+        e.World.Execute(new ActorState.OpClassChange(player.InstanceID, Class.PLD, 70));
+        e.World.Execute(new ActorState.OpCombat(player.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(player.InstanceID, boss.InstanceID));
+        Move(e, player, 0, 6);
+        var north = e.Spawn((uint)OID.LifelessSlave1, 2.7f, fate: 1421);
+        var east = e.Spawn((uint)OID.LifelessSlave2, 2.7f, fate: 1421);
+        var west = e.Spawn((uint)OID.LifelessSlave3, 2.7f, fate: 1421);
+        Move(e, north, 0, -25);
+        Move(e, east, 25);
+        Move(e, west, -25);
+        foreach (var slave in new[] { north, east, west })
+            e.Cast(slave, (uint)AID.PetrifactionAdds, 4, slave.Position);
+
+        var hints = e.Hints(boss);
+        Check(hints.GoalZones.Count == 1, "Missing melee position for the three gazes");
+        var goal = hints.GoalZones.Single();
+        WPos safe = new(0, -3);
+        Check(goal(safe) is > 0 and < 1 && goal(player.Position) == 0 && goal(new(0, -10)) == 0 && goal(default) == 0,
+            "Unsafe, coincident or out-of-melee gaze destination");
+        Check(hints.ForbiddenDirections.Count == 3 && hints.ForbiddenDirections.All(d => d.halfWidth == 45f.Degrees()) &&
+            hints.ForbiddenZones.Count == 0 && hints.ForcedDestination == null &&
+            hints.ForcedMovement == null && hints.ForcedTarget == null && hints.FindEnemy(boss)?.Priority == 1,
+            "Gaze positioning changed facing, targeting or movement restrictions");
+        hints.GoalZones.Add(AIHints.GoalSingleTarget(boss.Position, 8));
+        var path = NavigationDecision.Build(new(), e.World.CurrentTime, hints, player);
+        Check(path.Destination is { } dest && dest.Z < 0 && dest.InCircle(boss.Position, 8), "Could not reach the opposite side of Ceto");
+        WPos escape = new(3, 6);
+        hints.AddForbiddenZone(new SDInvertedCircle(escape, 2), e.World.FutureTime(3));
+        path = NavigationDecision.Build(new(), e.World.CurrentTime, hints, player);
+        Check(path.Destination is { } dodge && dodge.InCircle(escape, 2), "Gaze preference displaced the only safe dodge");
+
+        Move(e, player, 0, -3);
+        Check(e.Hints().GoalZones.Count == 0, "Moved a player already facing away from all gazes");
+        Move(e, player, 0, 10);
+        Check(e.Hints().GoalZones.Count == 0, "Pulled a distant player into melee");
+        Move(e, player, 0, 6);
+        e.World.Execute(new ActorState.OpTarget(boss.InstanceID, player.InstanceID));
+        Check(e.Hints().GoalZones.Count == 0, "Dragged Ceto while tanking");
+        e.World.Execute(new ActorState.OpTarget(boss.InstanceID, 0));
+        e.World.Execute(new ActorState.OpTarget(player.InstanceID, east.InstanceID));
+        Check(e.Hints().GoalZones.Count == 0, "Repositioned for an untargeted boss");
+        e.World.Execute(new ActorState.OpTarget(player.InstanceID, boss.InstanceID));
+        e.World.Execute(new ActorState.OpClassChange(player.InstanceID, Class.BRD, 70));
+        Check(e.Hints().GoalZones.Count == 0, "Moved a ranged attacker");
+        e.World.Execute(new ActorState.OpClassChange(player.InstanceID, Class.DRG, 70));
+        Check(e.Hints().GoalZones.Count == 1, "Melee attacker missed the gaze goal");
+        e.World.Execute(new ActorState.OpClassChange(player.InstanceID, Class.PLD, 70));
+        e.World.Execute(new ActorState.OpCombat(player.InstanceID, false));
+        Check(e.Hints().GoalZones.Count == 0, "Moved a player out of combat");
+        e.World.Execute(new ActorState.OpCombat(player.InstanceID, true));
+        e.Cast(player, 7384, 1.5f, target: boss); // Holy Spirit
+        Check(e.Hints().GoalZones.Count == 0, "Interrupted a cast to optimize facing");
+        e.Stop(player);
+        Check(!e.Module.CalculateHintsForRaidMember(0, player).Any(h => h.Item1.Contains("attack", StringComparison.OrdinalIgnoreCase)),
+            "Asked the player to stop attacking for the entire cast");
+        e.Advance(2.7f);
+        Check(e.Hints().GoalZones.All(g => g(safe) == 0), "Suggested a destination unreachable before turning away");
+        Check(e.Module.CalculateHintsForRaidMember(0, player).Any(h => h.Item1.Contains("attack", StringComparison.OrdinalIgnoreCase)),
+            "No warning about turning back to attack Ceto");
+        e.Advance(0.4f);
+        Check(e.Hints().GoalZones.Count == 0 && e.Hints().ForbiddenDirections.Count == 3, "Repositioned during the final turn");
+        e.Stop(north);
+        Check(e.Hints().ForbiddenDirections.Count == 2 && e.Hints().GoalZones.Count == 0 &&
+            !e.Module.CalculateHintsForRaidMember(0, player).Any(h => h.Item1.Contains("attack", StringComparison.OrdinalIgnoreCase)),
+            "Cancelled gaze still restricted attacks");
+        e.Stop(east);
+        e.Stop(west);
+        Move(e, boss, 20);
+        Check(goal(safe) > 0 && e.Hints().ForbiddenDirections.Count == 0, "Mutable position snapshot or stale gaze");
+        e.World.Execute(new ActorState.OpStatus(player.InstanceID, 0, new(1417, 0, e.World.FutureTime(15), north.InstanceID)));
+        Check(e.Module.CalculateHintsForRaidMember(0, player).Any(h => h.Item1.Contains("Stone Curse")), "Missing Stone Curse warning");
+        e.World.Execute(new ActorState.OpStatus(player.InstanceID, 0, default));
+        Check(e.Module.CalculateHintsForRaidMember(0, player).Count == 0, "Stone Curse warning did not clear");
+        Move(e, boss, 0);
+        e.Cast(east, (uint)AID.PetrifactionAdds, 4, east.Position);
+        e.Cast(north, (uint)AID.PetrifactionAdds, 4, north.Position);
+        e.Cast(boss, (uint)AID.PetrifactionBoss, 4);
+        Check(e.Hints().ForbiddenDirections.Count == 3 && e.Hints().GoalZones.Count == 0, "Tried to face Ceto during its own gaze");
     }
 
     static void CheckPulls(Encounter e)

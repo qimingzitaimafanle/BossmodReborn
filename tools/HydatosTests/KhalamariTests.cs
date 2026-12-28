@@ -9,6 +9,7 @@ static class KhalamariTests
     {
         using var e = Start();
         Lanes(e);
+        ParalarvaDrills();
         Bubbles(e);
         XzomitPulls();
         Cleanup();
@@ -60,6 +61,77 @@ static class KhalamariTests
         e.CheckClear();
         Move(e, e.Player, default);
     }
+    static void ParalarvaDrills()
+    {
+        using var e = Start();
+        const uint drill = (uint)AID.ParalarvaMantleDrill;
+        var first = e.Spawn(0, 0.5f, type: ActorType.Player);
+        var second = e.Spawn(0, 0.5f, type: ActorType.Player);
+        foreach (var target in new[] { first, second })
+        {
+            Move(e, target, new(20, 0));
+            // Watery Grave can leave the targets stacked and untargetable.
+            e.World.Execute(new ActorState.OpTargetable(target.InstanceID, false));
+        }
+        Move(e, e.Player, new(7, 0.5f));
+        var adds = Enumerable.Range(0, 6).Select(_ => e.Spawn((uint)OID.Paralarva, 2, 8064, 1412)).ToArray();
+        for (var i = 0; i < adds.Length; ++i)
+        {
+            var target = i % 2 == 0 ? first : second;
+            e.Cast(adds[i], drill, 3, target.Position, target: target);
+        }
+        var lanes = e.Hints();
+        Check(lanes.ForbiddenZones.Count == 6 && lanes.ForbiddenZones.All(z => z.activation == e.World.FutureTime(2.5) &&
+            z.shapeDistance.Contains(e.Player.Position) && z.shapeDistance.Contains(new(20, 1.49f)) &&
+            !z.shapeDistance.Contains(new(10, 1.51f)) && !z.shapeDistance.Contains(new(20.1f, 0))),
+            "Missing overlapping Paralarva drills or incorrect endpoint");
+        Check(lanes.PredictedDamage.Count == 0 && e.Module.Components.OfType<GenericKnockback>().All(c => c.ActiveKnockbacks(0, e.Player).IsEmpty),
+            "Being in another player's drill should not predict unavoidable damage or a knockback");
+        var path = NavigationDecision.Build(new(), e.World.CurrentTime, lanes, e.Player);
+        Check(path.Destination is { } safe && lanes.ForbiddenZones.All(z => !z.shapeDistance.Contains(safe)), "No escape from the drills");
+
+        e.Stop(adds[0]);
+        e.World.Execute(new ActorState.OpDead(adds[1].InstanceID, true));
+        e.World.Execute(new ActorState.OpDestroy(adds[2].InstanceID));
+        e.Cast(e.Boss, (uint)AID.MantleDrill, 3, first.Position, target: first);
+        Move(e, second, new(0, 12));
+        e.Advance(0.1f);
+        var remaining = e.Hints().ForbiddenZones;
+        Check(remaining.Count == 4 && remaining.Count(z => z.shapeDistance.Contains(new(0, 11))) == 2 &&
+            remaining.Count(z => z.shapeDistance.Contains(new(14, 0))) == 2, "Cancelled drills removed another caster or lost the moving target");
+        e.Stop(adds[3]);
+        e.Stop(adds[4]);
+        e.Stop(adds[5]);
+        Check(e.Hints().ForbiddenZones.Single().shapeDistance.Contains(new(14, 0)), "Paralarva cleared the boss's drill");
+        e.Stop(e.Boss);
+        e.CheckClear();
+
+        e.Cast(adds[3], drill, 3, first.Position, target: first);
+        e.Advance(0.5f);
+        e.Cast(adds[4], drill, 3, e.Player.Position, target: e.Player);
+        var mixed = e.Hints();
+        var personal = mixed.PredictedDamage.Single();
+        Check(personal.Players[0] && personal.Activation == e.World.FutureTime(2.5) &&
+            mixed.ForbiddenZones.Single().shapeDistance.Contains(e.Player.Position), "Personal drill used another caster's timing or hid another lane");
+        e.World.Execute(new PartyState.OpModify(1, new(2, first.InstanceID, false)));
+        var party = e.Hints().PredictedDamage;
+        Check(party.Count == 2 && party.Any(d => d.Players == BitMask.Build(1) && d.Activation == e.World.FutureTime(2)) &&
+            party.Any(d => d.Players == BitMask.Build(0) && d.Activation == personal.Activation), "Mixed drill targets shared one prediction");
+        e.World.Execute(new PartyState.OpModify(1, default));
+        e.Advance(0.25f);
+        e.Cast(adds[5], drill, 3, e.Player.Position, target: e.Player);
+        var both = e.Hints().PredictedDamage;
+        Check(both.Count == 2 && both.All(d => d.Players[0]) &&
+            both.Select(d => d.Activation).Order().SequenceEqual([personal.Activation, e.World.FutureTime(2.5)]),
+            "Staggered drills on the same player were merged");
+        e.Stop(adds[4]);
+        Check(e.Hints().PredictedDamage.Single().Activation == e.World.FutureTime(2.5), "Lost a later drill on the same target");
+        e.Stop(adds[5]);
+        Check(e.Hints().PredictedDamage.Count == 0 && e.Hints().ForbiddenZones.Count == 1, "Stale personal drill");
+        e.Stop(adds[3]);
+        e.CheckClear();
+    }
+
     static Actor Bubble(Encounter e)
     {
         var add = e.Spawn(0x26F1, 1, 8065, 1412);

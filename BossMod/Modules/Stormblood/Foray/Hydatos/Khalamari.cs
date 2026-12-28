@@ -11,6 +11,8 @@ public enum AID : uint
     AutoAttack = 14858, // Boss->player, no cast, single-target
     MantleDrill = 14860, // Boss->player, 3.0s cast, width 3 rect
     WatergaIII = 14861, // Boss->location, 3.0s cast, range 8 circle
+    ParalarvaAutoAttack = 14862, // Paralarva->player, no cast, single-target
+    ParalarvaMantleDrill = 14863, // Paralarva->player, 3.0s cast, width 3 rect
     Burst = 14864, // FlawlessBubble->self, no cast, visual
     Riptide = 14865, // FlawlessBubble->self, 1.0s cast, range 5 circle, pull and stun
     WateryGrave = 14866, // FlawlessBubble->self, no cast, range 2 circle, traps players
@@ -22,7 +24,7 @@ public enum SID : uint
     Stun = 149, // FlawlessBubble->player
     WateryGrave = 1768 // FlawlessBubble->player
 }
-// Both lanes track a moving target. Allow for position rounding when other players stack on the endpoint.
+// Allow for position rounding when multiple players share a lane's endpoint.
 abstract class MantleLane(BossModule module, AID aid) : Components.BaitAwayChargeCast(module, (uint)aid, 1.5f)
 {
     public override void Update()
@@ -36,6 +38,24 @@ abstract class MantleLane(BossModule module, AID aid) : Components.BaitAwayCharg
     }
 }
 sealed class MantleDrill(BossModule module) : MantleLane(module, AID.MantleDrill);
+
+sealed class ParalarvaMantleDrill : MantleLane
+{
+    // Several larvae can aim at different players trapped in one bubble. Keep each cast's own damage time.
+    public ParalarvaMantleDrill(BossModule module) : base(module, AID.ParalarvaMantleDrill) => DamageType = AIHints.PredictedDamageType.None;
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        foreach (var bait in ActiveBaits)
+        {
+            var targetSlot = Raid.FindSlot(bait.Target.InstanceID);
+            if (targetSlot is >= 0 and < PartyState.MaxPartySize)
+                hints.AddPredictedDamage(new BitMask().WithBit(targetSlot), bait.Activation, AIHints.PredictedDamageType.Tankbuster);
+        }
+    }
+}
+
 sealed class MantlePierce(BossModule module) : MantleLane(module, AID.MantlePierce);
 sealed class MantlePierceKnockback(BossModule module) : Components.GenericKnockback(module)
 {
@@ -133,6 +153,7 @@ sealed class KhalamariStates : StateMachineBuilder
         TrivialPhase()
             .ActivateOnEnter<AvoidXzomitPulls>()
             .ActivateOnEnter<MantleDrill>()
+            .ActivateOnEnter<ParalarvaMantleDrill>()
             .ActivateOnEnter<WatergaIII>()
             .ActivateOnEnter<FlawlessBubbles>()
             .ActivateOnEnter<Riptide>()

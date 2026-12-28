@@ -33,6 +33,8 @@ static class KingGoldemarTests
         CheckKnights(e);
         CheckHellclap(e);
         CheckDunurStrike(e);
+        CheckWildCasts();
+        CheckSimultaneousDodges();
 
         var active = e.Module;
         e.World.Execute(new ActorState.OpDead(boss.InstanceID, true));
@@ -71,7 +73,7 @@ static class KingGoldemarTests
         e.Advance(2);
         e.Hit(e.Boss, (uint)AID.Hellclap, tank);
         e.Stop(e.Boss);
-        e.CheckArea(first, 2, [new(7.1f, 0), new(29.9f, 0)], [default, new(6.9f, 0), new(30.1f, 0)]);
+        e.CheckArea(first, 2, [new(8.1f, 0), new(29.9f, 0)], [default, new(7.9f, 0), new(30.1f, 0)]);
         e.Cast(second, (uint)AID.DeadOrUndead, 4, second.Position);
         var both = e.Hints();
         both.Normalize();
@@ -148,6 +150,125 @@ static class KingGoldemarTests
         e.Stop(right);
         e.CheckArea(left, 0.5f, [new(-12, 7.9f)], [new(-12, 8.1f), new(12, 0), default]);
         e.World.Execute(new ActorState.OpDestroy(left.InstanceID));
+        e.CheckClear();
+    }
+
+    static void Move(Encounter e, Actor actor, WPos pos) => e.World.Execute(new ActorState.OpMove(actor.InstanceID, pos.ToVec4()));
+
+    static void CheckWildCasts()
+    {
+        using var e = new Encounter(0x2745, 7966, 1418, 2.6f);
+        var wraith = e.Spawn((uint)OID.HydatosWraith, 2);
+        var grenade = e.Spawn((uint)OID.HydatosGrenade, 1.2f);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        e.World.Execute(new ActorState.OpCombat(grenade.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(grenade.InstanceID, other.InstanceID));
+        e.World.Execute(new ActorState.OpCombat(wraith.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(wraith.InstanceID, other.InstanceID));
+        Move(e, wraith, new(42, 0));
+        Move(e, grenade, new(0, 4));
+        e.Fate(1418);
+        e.Cast(grenade, (uint)AID.Burst, 3, grenade.Position);
+        Check(e.Active == null, "An ambient cast activated Goldemar");
+        e.Combat(true);
+        e.CheckArea(grenade, 3, [new(0, 9.9f)], [new(0, 10.1f)]);
+        e.Stop(grenade);
+        e.Cast(grenade, (uint)AID.Mutation, 5);
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 1, "Missing grenade mutation");
+        e.CheckClear();
+        e.Stop(grenade);
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        var prefer = e.Hints().GoalZones.Single();
+        Check(prefer(new(6.1f, 4)) < 0 && prefer(new(6.3f, 4)) == 0, "Incorrect incidental hit range");
+        e.World.Execute(new ActorState.OpSizeChange(grenade.InstanceID, 1.5f));
+        var after = e.Hints().GoalZones.Single();
+        Check(after(new(6.3f, 4)) < 0 && after(new(6.6f, 4)) == 0 && prefer(new(6.3f, 4)) == 0,
+            "Mutation changed a previous frame's positioning snapshot");
+        e.World.Execute(new ActorState.OpAggroPlayer(grenade.InstanceID, true));
+        e.Cast(grenade, (uint)AID.BurstMutated, 2, grenade.Position);
+        e.CheckArea(grenade, 2, [new(0, 9.9f)], [new(0, 10.1f)]);
+        Check(e.Hints().GoalZones.Count == 0, "Avoided pulling an already engaged grenade");
+        e.Stop(grenade);
+        e.Cast(wraith, (uint)AID.AccursedPox, 3.5f, new(2, 0), groundTarget: true, interruptible: true);
+        e.CheckArea(wraith, 3.5f, [default, new(9.9f, 0)], [new(10.1f, 0), wraith.Position]);
+        Check(!e.Hints(wraith).FindEnemy(wraith)!.ShouldBeInterrupted, "Attempted to engage a stranger's wraith");
+        e.World.Execute(new ActorState.OpTarget(wraith.InstanceID, e.Player.InstanceID));
+        Check(e.Hints(wraith).FindEnemy(wraith)!.ShouldBeInterrupted &&
+            !e.Hints(wraith, AIHints.Enemy.PriorityForbidden).FindEnemy(wraith)!.ShouldBeInterrupted,
+            "Accursed Pox interrupt ignored aggro or exclusions");
+        e.Advance(1);
+        e.Fate(0);
+        Check(e.Active == null, "Accursed Pox retained Goldemar on exit");
+        e.Fate(1418);
+        e.CheckArea(wraith, 2.5f, [new(-5.9f, 0)], [new(-6.1f, 0)]);
+        e.Stop(wraith);
+        e.CheckClear();
+        e.Cast(wraith, (uint)AID.AccursedPox, 3.5f, new(-60, 0), groundTarget: true, interruptible: true);
+        Check(!e.Hints(wraith).FindEnemy(wraith)!.ShouldBeInterrupted, "Interrupt outside the arena");
+        e.CheckClear();
+        Move(e, e.Player, new(-55, 0));
+        e.CheckArea(wraith, 3.5f, [new(-55, 0)], [new(-51, 0)]);
+        e.Stop(wraith);
+        Move(e, e.Player, default);
+        e.Cast(wraith, (uint)AID.AccursedPox, 3.5f, default, groundTarget: true);
+        Check(!e.Hints(wraith).FindEnemy(wraith)!.ShouldBeInterrupted, "Uninterruptible cast marked for interrupt");
+        e.Hit(wraith, (uint)AID.AccursedPox, e.Player);
+        e.Stop(wraith);
+        e.World.Execute(new PartyState.OpModify(1, new(2, other.InstanceID, false)));
+        e.World.Execute(new ActorState.OpStatus(e.Player.InstanceID, 0, new(1511, 0, e.World.FutureTime(10), wraith.InstanceID)));
+        var marked = e.Hints();
+        Check(marked.ShouldCleanse[0] && !marked.ShouldCleanse[1] && e.Module.CalculateHintsForRaidMember(0, e.Player).Count == 1,
+            "Petrification cleanse missing or misattributed");
+        e.World.Execute(new ActorState.OpStatus(e.Player.InstanceID, 0, default));
+        Check(e.Hints().ShouldCleanse == default, "Petrification prompt survived status loss");
+        e.CheckClear();
+    }
+
+    static void CheckSimultaneousDodges()
+    {
+        using var e = new Encounter(0x2745, 7966, 1418, 2.6f);
+        e.Combat(true);
+        e.Fate(1418);
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        var knight = e.Spawn((uint)OID.KingsKnight, 0.9f, fate: 1418);
+        var wraith = e.Spawn((uint)OID.HydatosWraith, 2);
+        var grenade = e.Spawn((uint)OID.HydatosGrenade, 1.5f);
+        Move(e, knight, new(8, 0));
+        Move(e, wraith, new(-24, 0));
+        Move(e, grenade, new(1, -4));
+        Move(e, e.Player, new(3, 0));
+        e.Cast(knight, (uint)AID.DeadOrUndead, 4, knight.Position);
+        e.Advance(1);
+        e.Cast(wraith, (uint)AID.AccursedPox, 3.5f, new(0, -4), groundTarget: true, interruptible: true);
+        e.Cast(grenade, (uint)AID.BurstMutated, 2, grenade.Position);
+        var hints = e.Hints();
+        Check(hints.ForbiddenZones.Count == 3 && hints.ForbiddenZones.Count(z => z.shapeDistance.Contains(e.Player.Position)) == 2,
+            "Missing overlapping ground circle, Burst or knight's donut");
+        for (var i = 0; i < 27; ++i)
+        {
+            hints = e.Hints();
+            hints.GoalZones.Add(AIHints.GoalSingleTarget(e.Boss.Position, 5.6f));
+            hints.Normalize();
+            var nav = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+            if (nav.Destination is { } dst)
+            {
+                var delta = dst - e.Player.Position;
+                Move(e, e.Player, delta.Length() > 0.6f ? e.Player.Position + 0.6f * delta.Normalized() : dst);
+            }
+            e.Advance(0.1f);
+            if (i == 14)
+            {
+                Check(!e.Player.Position.InCircle(grenade.Position, 6), "Did not escape the faster Burst");
+                e.Stop(grenade);
+            }
+            if (i == 24)
+            {
+                Check(e.Player.Position.InCircle(knight.Position, 8), "Left the safe center to dodge Accursed Pox");
+                e.Stop(knight);
+            }
+        }
+        Check(!e.Player.Position.InCircle(new(0, -4), 8), "Failed to dodge Accursed Pox");
+        e.Stop(wraith);
         e.CheckClear();
     }
 }

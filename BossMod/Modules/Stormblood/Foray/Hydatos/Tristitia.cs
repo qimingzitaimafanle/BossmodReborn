@@ -39,7 +39,7 @@ class ShockSpikes(BossModule module) : Components.Dispel(module, (uint)SID.Shock
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);
-        if (Module.PrimaryActor.FindStatus(SID.ShockSpikes) != null && hints.FindEnemy(Module.PrimaryActor) is { } boss)
+        if (Module.PrimaryActor.FindStatus(SID.ShockSpikes, WorldState.CurrentTime) != null && hints.FindEnemy(Module.PrimaryActor) is { } boss)
             boss.Spikes = true;
     }
 }
@@ -60,6 +60,76 @@ class Meteor(BossModule module) : Components.RaidwideCast(module, (uint)AID.Mete
                     hints.AddPredictedDamage(targets, Module.CastFinishAt(spell));
             }
         }
+    }
+}
+
+// Mighty Strikes precedes Meteor by about a second. Only start the full retreat for a critical Meteor.
+// Its damage prediction is independent of these movement hints, including when we're tanking or can't leave safely.
+sealed class MeteorRetreat(BossModule module) : BossComponent(module)
+{
+    private const float SafeRange = 41f;
+    private const float StagingRange = SafeRange - 4 * 6f; // leave four seconds of walking for the five-second cast
+    private DateTime _gapEnd;
+    private WPos _origin;
+    private bool _afterMeteor;
+    private bool _repeat;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster != Module.PrimaryActor)
+            return;
+
+        _repeat = spell.Action.ID == (uint)AID.Meteor && _afterMeteor && WorldState.CurrentTime < _gapEnd;
+        _gapEnd = default;
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (caster != Module.PrimaryActor)
+            return;
+
+        var action = (AID)spell.Action.ID;
+        _afterMeteor = action == AID.Meteor;
+        // Bridge the short gaps after Mighty Strikes and the first hit. Don't predict damage or a third cast.
+        if (action == AID.MightyStrikes || (_afterMeteor && !_repeat))
+        {
+            _origin = caster.CastInfo?.LocXZ ?? caster.Position;
+            _gapEnd = WorldState.FutureTime(1.5);
+        }
+        else
+            _gapEnd = default;
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        var boss = Module.PrimaryActor;
+        var cast = boss.CastInfo;
+        if (cast == null ? WorldState.CurrentTime >= _gapEnd : (AID)cast.Action.ID is not (AID.MightyStrikes or AID.Meteor))
+            return;
+        if (!actor.InCombat || actor.IsDeadOrDestroyed || !boss.IsTargetable || boss.IsDeadOrDestroyed ||
+            boss.TargetID == actor.InstanceID || WorldState.Actors.Find(boss.TargetID) is not { Type: ActorType.Player, IsDeadOrDestroyed: false })
+            return;
+        // A successful dispel can precede the corresponding status list update.
+        if (cast?.Action.ID != (uint)AID.MightyStrikes && (boss.FindStatus(SID.CriticalStrikes, WorldState.CurrentTime) == null ||
+            boss.PendingDispels.Exists(static d => d.StatusId == (uint)SID.CriticalStrikes)))
+            return;
+
+        var fate = WorldState.Client.ActiveFate;
+        var center = new WPos(fate.Center.X, fate.Center.Z);
+        var origin = cast?.LocXZ ?? _origin;
+        var offset = actor.Position - origin;
+        var distance = offset.Length();
+        // Keep a margin inside the current FATE. If the radial escape leaves the FATE, fall back to mitigation.
+        var limit = fate.Radius - 1f;
+        if (fate.ID != Module.Info?.NameID || limit <= 0 || distance < 0.01f || !actor.Position.InCircle(center, fate.Radius) ||
+            !(origin + offset * (SafeRange / distance)).InCircle(center, limit))
+            return;
+
+        // The local map has radius 30. A late entrant in melee may need more than one step to reach the edge.
+        var staging = cast == null ? !_afterMeteor : cast.Action.ID == (uint)AID.MightyStrikes;
+        var range = staging ? StagingRange : Math.Min(SafeRange, distance + 22f);
+        hints.AddForbiddenZone(new SDCircle(origin, range), cast != null ? Module.CastFinishAt(cast) : _gapEnd);
+        hints.AddForbiddenZone(new SDInvertedCircle(center, limit));
     }
 }
 
@@ -166,7 +236,8 @@ class TristitiaStates : StateMachineBuilder
             .ActivateOnEnter<TornadoIIAerogaIVDualCast>()
             .ActivateOnEnter<WatergaIII>()
             .ActivateOnEnter<SpineLash2>()
-            .ActivateOnEnter<Meteor>();
+            .ActivateOnEnter<Meteor>()
+            .ActivateOnEnter<MeteorRetreat>();
     }
 }
 

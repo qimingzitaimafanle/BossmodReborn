@@ -122,7 +122,7 @@ sealed class CantTouchThis(BossModule module) : Components.GenericStackSpread(mo
                 var numInside = 0;
                 for (var j = 0; j < countP; ++j)
                 {
-                    var p = participants[i];
+                    var p = participants[j];
                     if (p.Position.InCircle(stackPos, 6f))
                     {
                         if (++numInside > 1)
@@ -321,7 +321,7 @@ sealed class CE23FiresOfWarStates : StateMachineBuilder
             .ActivateOnEnter<ScaldingScolding>()
             .Raw.Update = () =>
             {
-                return (module.BossMater()?.IsDead ?? false) || AllDeadOrDestroyed(CE23FiresOfWar.Trash);
+                return module.BossMater()?.IsDeadOrDestroyed ?? false;
             };
         ;
     }

@@ -1,4 +1,5 @@
 using BossMod;
+using BossMod.Pathfinding;
 using BossMod.Stormblood.Foray.Hydatos.Tristitia;
 using static Encounter;
 
@@ -7,6 +8,7 @@ static class TristitiaTests
     public static void Run()
     {
         CheckTransition();
+        CheckRetreat();
         using var e = new Encounter(0x2740, 8066, 1422, 6);
         var boss = e.Boss;
         e.Fate(1414);
@@ -116,6 +118,116 @@ static class TristitiaTests
         e.World.Execute(new ActorState.OpStatus(boss.InstanceID, 0, default));
     }
 
+    static void CheckRetreat()
+    {
+        using var e = new Encounter(0x2740, 8066, 1422, 6);
+        var boss = e.Boss;
+        var player = e.Player;
+        var tank = e.Spawn(0, 0.5f, type: ActorType.Player);
+        void Move(WPos pos)
+        {
+            e.World.Execute(new ActorState.OpMove(player.InstanceID, pos.ToVec4()));
+            e.Advance(0.01f);
+        }
+        void Target(ulong id) => e.World.Execute(new ActorState.OpTarget(boss.InstanceID, id));
+        void Critical(bool enabled) => e.World.Execute(new ActorState.OpStatus(boss.InstanceID, 0,
+            enabled ? new(1797, 0, e.World.FutureTime(30), boss.InstanceID) : default));
+        void MitigateOnly()
+        {
+            var h = e.Hints();
+            Check(h.ForbiddenZones.Count == 0 && h.PredictedDamage.Single().Players[0], "Unsafe retreat or missing mitigation");
+        }
+        WPos Escape(float minRange)
+        {
+            var h = e.Hints();
+            h.GoalZones.Add(AIHints.GoalSingleTarget(boss.Position, 9));
+            h.Normalize();
+            var to = NavigationDecision.Build(new(), e.World.CurrentTime, h, player).Destination;
+            Check(to is { } dst && !dst.InCircle(default, minRange) && dst.InCircle(default, 79) &&
+                h.ForbiddenZones.Count == 2 && h.ForbiddenZones.All(z => !z.shapeDistance.Contains(dst)), "No safe retreat on the local map");
+            return to!.Value;
+        }
+
+        e.Fate(1422);
+        e.Combat(true);
+        Target(tank.InstanceID);
+        Move(new(0, 8));
+        boss.PendingStatuses.Add(new(new(1, 0, boss.InstanceID, e.World.FutureTime(1), false), 199, 100));
+        Check(e.Hints(boss).FindEnemy(boss)!.Spikes, "Missed pending Shock Spikes");
+        boss.PendingStatuses.Clear();
+        e.Cast(boss, (uint)AID.MightyStrikes, 3);
+        e.CheckClear();
+        e.World.Execute(new ActorState.OpCombat(player.InstanceID, true));
+        Check(Escape(17).InCircle(default, 20) && e.Hints().PredictedDamage.Count == 0, "Premature full retreat");
+        e.Stop(boss);
+        e.CheckClear();
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        MitigateOnly();
+        Finish(e, AID.Meteor);
+        e.CheckClear();
+        e.Advance(2);
+
+        e.Cast(boss, (uint)AID.MightyStrikes, 3);
+        Finish(e, AID.MightyStrikes);
+        boss.PendingStatuses.Add(new(new(2, 0, boss.InstanceID, e.World.FutureTime(1), false), 1797, 0));
+        Check(e.Hints().ForbiddenZones.Count == 2, "Dropped staging before the status update");
+        boss.PendingStatuses.Clear();
+        Critical(true);
+        e.Advance(1.1f);
+        Check(Escape(17).InCircle(default, 20) && e.Hints().PredictedDamage.Count == 0, "Lost staging between casts");
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        Target(player.InstanceID);
+        MitigateOnly();
+        Target(0);
+        MitigateOnly();
+        Target(tank.InstanceID);
+        e.World.Execute(new ClientState.OpActiveFateChange(new(1422, new(0, 0, -50), 80, 0, 0, 0)));
+        MitigateOnly();
+        e.Fate(1422);
+        // Entering in melee leaves the far edge outside the initial navigation map.
+        var step = Escape(30);
+        Check(step.InCircle(default, 40) && e.Hints().PredictedDamage.Single().Players[0], "Late retreat lost the first hit");
+        Move(step);
+        Move(Escape(41));
+        Check(e.Hints().PredictedDamage.Count == 0, "Predicted damage beyond Meteor");
+        Finish(e, AID.Meteor);
+        e.Advance(1.2f);
+        var gap = e.Hints();
+        Check(gap.PredictedDamage.Count == 0 && gap.ForbiddenZones.Count == 2 &&
+            gap.ForbiddenZones.Any(z => z.shapeDistance.Contains(new(40.9f, 0))) &&
+            gap.ForbiddenZones.Any(z => z.shapeDistance.Contains(new(0, 79.5f))), "Missing hold or FATE edge between Meteors");
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        Check(e.Hints().ForbiddenZones.Count == 2 && e.Hints().PredictedDamage.Count == 0, "Lost second Meteor");
+        Finish(e, AID.Meteor);
+        e.CheckClear();
+
+        Move(new(0, 8));
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        boss.PendingDispels.Add(new(new(3, 0, tank.InstanceID, e.World.FutureTime(1), false), 199));
+        Check(e.Hints().ForbiddenZones.Count == 2, "Unrelated dispel stopped the retreat");
+        boss.PendingDispels.Add(new(new(4, 0, tank.InstanceID, e.World.FutureTime(1), false), 1797));
+        MitigateOnly();
+        boss.PendingDispels.Clear();
+        Critical(false);
+        MitigateOnly();
+        Finish(e, AID.Meteor);
+        e.CheckClear();
+        e.Advance(2);
+        Critical(true);
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        e.Stop(boss);
+        e.CheckClear();
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        Finish(e, AID.Meteor);
+        e.Advance(1.6f);
+        e.CheckClear();
+        e.Cast(boss, (uint)AID.Meteor, 5);
+        Finish(e, AID.Meteor);
+        e.Cast(boss, (uint)AID.WatergaIII, 3, groundTarget: true);
+        e.CheckArea(boss, 3, [new(0, 7.9f)], [new(0, 8.1f)]);
+        e.Stop(boss);
+        e.CheckClear();
+    }
     static void CheckMeteor(Encounter e)
     {
         var boss = e.Boss;

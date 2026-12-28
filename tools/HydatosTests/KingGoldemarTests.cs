@@ -33,6 +33,8 @@ static class KingGoldemarTests
         CheckKnights(e);
         CheckHellclap(e);
         CheckDunurStrike(e);
+        CheckThundrisShriek();
+        CheckThorCasts();
         CheckWildCasts();
         CheckSimultaneousDodges();
 
@@ -154,6 +156,84 @@ static class KingGoldemarTests
     }
 
     static void Move(Encounter e, Actor actor, WPos pos) => e.World.Execute(new ActorState.OpMove(actor.InstanceID, pos.ToVec4()));
+
+    static void CheckThundrisShriek()
+    {
+        using var e = new Encounter(0x2745, 7966, 1418, 2.6f);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        e.World.Execute(new PartyState.OpModify(1, new(2, other.InstanceID, false)));
+        e.Combat(true);
+        Move(e, e.Boss, new(6, 0));
+        Move(e, e.Player, new(55.9f, 0));
+        Move(e, other, new(56.1f, 0));
+        e.Cast(e.Boss, (uint)AID.ThundrisShriek, 4, e.Boss.Position);
+        e.Advance(1);
+        e.Fate(1418);
+        var hints = e.Hints();
+        Check(hints.PredictedDamage.Count == 1 && hints.ForbiddenZones.Count == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1,
+            "Thundris Shriek should warn and predict damage without forcing an arena exit");
+        var hit = hints.PredictedDamage.Single();
+        Check(hit.Type == AIHints.PredictedDamageType.Raidwide && hit.Players[0] && !hit.Players[1] &&
+            hit.Activation == e.World.FutureTime(2.5), "Incorrect Shriek range or timing on entry");
+        Move(e, e.Player, new(56.1f, 0));
+        e.CheckClear();
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 0, "Shriek warning outside its range");
+        Move(e, other, default);
+        var moved = e.Hints().PredictedDamage.Single();
+        Check(!moved.Players[0] && moved.Players[1], "Shriek did not update the affected party members");
+        e.Stop(e.Boss);
+        e.CheckClear();
+        Move(e, e.Player, default);
+        e.Cast(e.Boss, (uint)AID.ThundrisShriek, 4, e.Boss.Position);
+        var resolution = e.World.FutureTime(3.5);
+        Check(e.Hints().PredictedDamage.Single().Players[0], "Missing close-range Shriek warning");
+        e.Advance(3.3f);
+        Check(e.Hints().PredictedDamage.Single().Activation == resolution, "Shriek timing drifted at the end of the cast bar");
+        e.Advance(0.2f);
+        e.Hit(e.Boss, (uint)AID.ThundrisShriek, e.Boss);
+        e.Stop(e.Boss);
+        e.CheckClear();
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 0, "Shriek warning persisted after resolution");
+    }
+
+    static void CheckThorCasts()
+    {
+        using var e = new Encounter(0x2745, 7966, 1418, 2.6f);
+        var first = e.Spawn(0x26BE, 1.2f);
+        var second = e.Spawn(0x26BE, 1.2f);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        Move(e, first, new(2, 0));
+        Move(e, second, new(50, 0));
+        Move(e, other, new(-10, 0));
+        e.Fate(1418);
+        e.Hit(first, (uint)AID.ThorAutoAttack, other);
+        e.Cast(first, (uint)AID.SpinningKick, 3, first.Position);
+        Check(e.Active == null, "Spinning Kick activated an idle boss");
+        e.Combat(true);
+        e.CheckArea(first, 3, [new(4.9f, 0)], [new(5.1f, 0)]);
+        e.Stop(first);
+        e.Cast(e.Boss, (uint)AID.Hellclap, 4, other.Position, target: other);
+        e.Cast(first, (uint)AID.LightningBolt, 3, new(0, 4), groundTarget: true);
+        e.Advance(0.5f);
+        e.Cast(second, (uint)AID.LightningBolt, 3, new(0, 4), groundTarget: true);
+        Move(e, other, new(-2, -5));
+        var zones = e.Hints().ForbiddenZones;
+        Check(zones.Count == 3 && zones.Count(z => z.shapeDistance.Contains(default)) == 2 &&
+            zones.Count(z => z.shapeDistance.Contains(other.Position)) == 1, "Lightning Bolts obscured a moving Hellclap");
+        e.Hit(first, (uint)AID.LightningBolt, e.Player);
+        e.Stop(first);
+        e.Stop(e.Boss);
+        e.CheckArea(second, 3, [new(0, 8.9f)], [new(0, 9.1f), second.Position]);
+        e.Stop(second);
+        e.Cast(second, (uint)AID.SpinningKick, 3, second.Position);
+        e.Cast(e.Spawn((uint)OID.HydatosWraith, 2), (uint)AID.LightningBolt, 3, default, groundTarget: true);
+        e.CheckClear();
+        Move(e, e.Player, second.Position);
+        e.CheckArea(second, 3, [second.Position], [default]);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1f);
+        Check(e.Active == null, "Spinning Kick kept the module alive after Goldemar died");
+    }
 
     static void CheckWildCasts()
     {

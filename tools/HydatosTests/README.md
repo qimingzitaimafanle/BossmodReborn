@@ -20,7 +20,7 @@ The Molech checks cover knockback shapes, orders, charge endpoints, overlapping 
 
 The Piasa checks cover both Feathercut variants, plume selection from the cast position, escape before sleep, Wingbeat while asleep, Wind Unbound range and avoiding incidental hits on nearby Gastornis. They also check moving plumes, missed Feathercuts, early and late sleep bursts, surviving plumes during Molt and Feather Breeze cancellation on death.
 
-The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate. The tests also exercise overlapping Accursed Pox and Burst casts, petrification, interruption, grenade mutation and positioning to avoid an incidental pull.
+The King Goldemar checks cover FATE entry and exit, Thundris Shriek damage predictions within 50 yalms, moving Hellclap targets, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate. The tests also exercise Spinning Kick, overlapping Lightning Bolts, Accursed Pox and Burst, petrification, interruption, grenade mutation and positioning to avoid an incidental pull.
 
 The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast. They verify that early and late Ice and Levin confirmations update the center and timing of Chillstorm without postponing a pending hit.
 

@@ -22,6 +22,7 @@ static void Run()
     KingGoldemarTests.Run();
     LeukeTests.Run();
     BarongTests.Run();
+    CetoTests.Run();
     TristitiaTests.Run();
     ProvenanceWatcherTests.Run();
     OvniTests.Run();

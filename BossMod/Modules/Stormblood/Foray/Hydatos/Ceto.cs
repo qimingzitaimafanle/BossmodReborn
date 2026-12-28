@@ -20,7 +20,7 @@ public enum AID : uint
 
     BuffSlaves = 16171, // Boss->self, no cast, range 50 circle, applies Magic Infusion buff to slaves
     SickleStrike = 15466, // Boss->player, 3.5s cast, single-target
-    PetrifactionBoss = 15469, // Boss->self, 450 circle
+    PetrifactionBoss = 15469, // Boss->self, 4.0s cast, range 50 circle
     AbyssalReaper = 15468, // Boss->self, 4.0s cast, range 18 circle
     PetrifactionAdds = 15475, // LifelessSlave1/LifelessSlave2/LifelessSlave3->self, 4.0s cast, range 50 circle
     CircleOfFlames = 15472, // FaithlessGuard->location, 3.0s cast, range 5 circle
@@ -32,7 +32,7 @@ public enum AID : uint
 
     CircleBlade1 = 15470, // FaithlessGuard->self, 3.0s cast, range 7 circle
     CircleBlade2 = 15448, // HydatosDelphyne->self, 3.0s cast, range 7 circle
-    FireToss = 15449, // HydatosDelphyne->players, 3.0s cast, range 5 circle
+    FireToss = 15449, // HydatosDelphyne->player, 3.0s cast, range 5 circle around target
 }
 
 sealed class SickleStrike(BossModule module) : Components.SingleTargetCast(module, (uint)AID.SickleStrike);
@@ -45,35 +45,107 @@ sealed class Desolation(BossModule module) : Components.SimpleAOEs(module, (uint
 
 sealed class Petrattraction(BossModule module) : Components.GenericKnockback(module)
 {
-    public Knockback[] _kb = [];
+    private readonly record struct Pull(Actor Guard, Actor Helper, DateTime Activation, bool Confirmed);
+    private static readonly AOEShapeCircle Circle = new(50f);
+    private readonly List<Pull> _pending = [];
+    private readonly List<Knockback> _sources = [];
 
-    private static readonly AOEShapeCircle circle = new(50f);
+    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
+    {
+        _sources.Clear();
+        foreach (var pull in _pending)
+        {
+            var helper = pull.Helper;
+            _sources.Add(new(helper.Position, 50f, pull.Activation, Circle, kind: Kind.TowardsOrigin,
+                minDistance: actor.HitboxRadius + helper.HitboxRadius, actorID: helper.InstanceID));
+        }
+        if (_sources.Count > 1)
+            SortHelpers.SortKnockbacksByActivation(_sources);
+        return CollectionsMarshal.AsSpan(_sources);
+    }
 
-    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _kb;
+    // The guard jumps to the helper. Only the helper pulls, about a second after the jump.
+    private void Track(Actor guard, ulong targetID, DateTime activation, bool confirmed)
+    {
+        if (guard.OID != (uint)OID.FaithlessGuard || WorldState.Actors.Find(targetID) is not { OID: (uint)OID.Helper } helper)
+            return;
+        _pending.RemoveAll(p => p.Helper == helper || p.Guard == guard && !p.Confirmed);
+        _pending.Add(new(guard, helper, activation, confirmed));
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.PetrattractionVisual)
-        {
-            _kb = [new(caster.Position, 50f, Module.CastFinishAt(spell, 1.4d), circle, kind: Kind.TowardsOrigin)];
-        }
+            Track(caster, spell.TargetID, Module.CastFinishAt(spell, 1d), false);
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.PetrattractionVisual && !spell.EventHappened)
+            _pending.RemoveAll(p => p.Guard == caster && !p.Confirmed);
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (spell.Action.ID == (uint)AID.Petrattraction)
-        {
-            _kb = [];
-        }
+        if (spell.Action.ID == (uint)AID.PetrattractionVisual)
+            Track(caster, spell.MainTargetID, WorldState.FutureTime(0.9d), true);
+        else if (spell.Action.ID == (uint)AID.Petrattraction)
+            _pending.RemoveAll(p => p.Helper == caster);
+    }
+
+    public override void Update()
+    {
+        if (_pending.Count > 0)
+            _pending.RemoveAll(p => p.Helper.IsDeadOrDestroyed || !p.Confirmed && p.Guard.IsDeadOrDestroyed ||
+                WorldState.CurrentTime > p.Activation.AddSeconds(0.6));
     }
 }
 
 sealed class CircleBlade(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.CircleBlade1, (uint)AID.CircleBlade2], 7f);
-sealed class FireToss(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FireToss, 5f);
+
+sealed class FireToss(BossModule module) : Components.BaitAwayCast(module, (uint)AID.FireToss, 5f)
+{
+    private DateTime _spreadUntil;
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID == (uint)AID.Petrattraction && caster.OID == (uint)OID.Helper)
+            _spreadUntil = WorldState.FutureTime(3d);
+    }
+
+    public override void Update()
+    {
+        if (CurrentBaits.Count > 0)
+            CurrentBaits.RemoveAll(b => b.Source.IsDeadOrDestroyed || b.Target.IsDeadOrDestroyed ||
+                WorldState.CurrentTime > b.Activation.AddSeconds(0.5));
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        if (WorldState.CurrentTime >= _spreadUntil || CurrentBaits.Count == 0)
+            return;
+
+        // Targets can cross the group after the pull. Prefer extra space without enlarging the danger circle.
+        List<WPos>? centers = null;
+        foreach (var bait in ActiveBaits)
+            if (bait.Target != actor)
+                (centers ??= []).Add(bait.Target.Position);
+        if (centers != null)
+            hints.GoalZones.Add(p =>
+            {
+                foreach (var center in centers)
+                    if (p.InCircle(center, 10f))
+                        return -0.5f;
+                return 0f;
+            });
+    }
+}
 
 sealed class CetoStates : StateMachineBuilder
 {
-    public CetoStates(BossModule module) : base(module)
+    public CetoStates(Ceto module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<SickleStrike>()
@@ -85,7 +157,8 @@ sealed class CetoStates : StateMachineBuilder
             .ActivateOnEnter<CircleBlade>()
             .ActivateOnEnter<GrimFate>()
             .ActivateOnEnter<Desolation>()
-            .ActivateOnEnter<FireToss>();
+            .ActivateOnEnter<FireToss>()
+            .Raw.Update = () => module.BossDead && !module.FinalCasts;
     }
 }
 
@@ -93,6 +166,46 @@ sealed class CetoStates : StateMachineBuilder
 public sealed class Ceto(WorldState ws, Actor primary) : SimpleBossModule(ws, primary)
 {
     private static readonly uint[] trash = [(uint)OID.FaithlessGuard, (uint)OID.HydatosDelphyne, (uint)OID.DarkGargoyle];
+    private DateTime _tailUntil;
+
+    internal bool BossDead => PrimaryActor.IsDeadOrDestroyed || PrimaryActor.HPMP.CurHP == 0;
+
+    // Keep nearby casts already in progress across Ceto's death, for at most one cast window.
+    internal bool FinalCasts
+    {
+        get
+        {
+            if (WorldState.CurrentTime >= _tailUntil)
+                return false;
+            foreach (var oid in trash)
+                foreach (var add in Enemies(oid))
+                {
+                    if (add.IsDeadOrDestroyed || add.CastInfo is not { EventHappened: false } cast)
+                        continue;
+                    var center = (AID)cast.Action.ID switch
+                    {
+                        AID.FireToss => WorldState.Actors.Find(cast.TargetID)?.Position ?? cast.LocXZ,
+                        AID.CircleOfFlames => cast.LocXZ,
+                        AID.CircleBlade1 or AID.CircleBlade2 or AID.TailSlap or AID.GrimFate or AID.Desolation => add.Position,
+                        _ => (WPos?)null
+                    };
+                    if (center is { } pos && pos.InCircle(Arena.Center, 30f))
+                        return true;
+                }
+            return false;
+        }
+    }
+
+    protected override bool CheckPull() => base.CheckPull() && !BossDead && WorldState.Client.ActiveFate.ID == Info?.NameID;
+    public override bool CheckReset() => WorldState.Client.ActiveFate.ID != Info?.NameID || base.CheckReset() && !(BossDead && FinalCasts);
+
+    protected override void UpdateModule()
+    {
+        base.UpdateModule();
+        if (!BossDead)
+            _tailUntil = WorldState.FutureTime(3.5d);
+    }
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);
@@ -105,13 +218,13 @@ public sealed class Ceto(WorldState ws, Actor primary) : SimpleBossModule(ws, pr
         for (var i = 0; i < count; ++i)
         {
             var e = hints.PotentialTargets[i];
-            e.Priority = e.Actor.OID switch
+            if (e.Priority is >= 0 or AIHints.Enemy.PriorityUndesirable)
             {
-                (uint)OID.Boss => 1,
-                (uint)OID.FaithlessGuard => AIHints.Enemy.PriorityPointless,
-                _ when e.Actor.InCombat => 0,
-                _ => AIHints.Enemy.PriorityUndesirable
-            };
+                if (e.Actor == PrimaryActor && !BossDead)
+                    e.Priority = 1;
+                else if (e.Actor.OID == (uint)OID.FaithlessGuard)
+                    e.Priority = AIHints.Enemy.PriorityPointless;
+            }
         }
     }
 }

@@ -49,6 +49,25 @@ sealed class Petrattraction(BossModule module) : Components.GenericKnockback(mod
     private static readonly AOEShapeCircle Circle = new(50f);
     private readonly List<Pull> _pending = [];
     private readonly List<Knockback> _sources = [];
+    private readonly List<(Actor Source, ActorCastInfo Cast, Actor Target, DateTime Expiry)> _overlaps = [];
+
+    private bool Valid(Pull pull) => !pull.Helper.IsDeadOrDestroyed && (pull.Confirmed || !pull.Guard.IsDeadOrDestroyed) &&
+        WorldState.CurrentTime <= pull.Activation.AddSeconds(0.6);
+
+    // A jump already in progress can complete after Ceto dies. The FATE can end between the jump and the pull.
+    internal bool HasFinalPull(bool leftFate)
+    {
+        if (Raid.Player() is not { IsDeadOrDestroyed: false } player)
+            return false;
+        foreach (var pull in _pending)
+            if ((!leftFate || pull.Confirmed) && Valid(pull) && pull.Helper.Position.InCircle(player.Position, 50f))
+                return true;
+        foreach (var (source, cast, target, expiry) in _overlaps)
+            if (WorldState.CurrentTime < expiry && !source.IsDeadOrDestroyed && source.CastInfo == cast && !cast.EventHappened &&
+                !target.IsDeadOrDestroyed && target.Position.InCircle(player.Position, 30f))
+                return true;
+        return false;
+    }
 
     public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
     {
@@ -69,6 +88,8 @@ sealed class Petrattraction(BossModule module) : Components.GenericKnockback(mod
     {
         if (guard.OID != (uint)OID.FaithlessGuard || WorldState.Actors.Find(targetID) is not { OID: (uint)OID.Helper } helper)
             return;
+        if (((Ceto)Module).BossDead && (!confirmed || !_pending.Exists(p => p.Guard == guard && p.Helper == helper && !p.Confirmed && Valid(p))))
+            return;
         _pending.RemoveAll(p => p.Helper == helper || p.Guard == guard && !p.Confirmed);
         _pending.Add(new(guard, helper, activation, confirmed));
     }
@@ -88,16 +109,28 @@ sealed class Petrattraction(BossModule module) : Components.GenericKnockback(mod
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.PetrattractionVisual)
+        {
             Track(caster, spell.MainTargetID, WorldState.FutureTime(0.9d), true);
-        else if (spell.Action.ID == (uint)AID.Petrattraction)
-            _pending.RemoveAll(p => p.Helper == caster);
+            return;
+        }
+        if (spell.Action.ID != (uint)AID.Petrattraction)
+            return;
+
+        var resolved = _pending.RemoveAll(p => p.Helper == caster);
+        if (resolved == 0 || !((Ceto)Module).BossDead || Raid.Player() is not { } player || !caster.Position.InCircle(player.Position, 50f))
+            return;
+
+        // Carry only the individual Fire Toss casts that overlap this pull. A new cast cannot extend the encounter.
+        foreach (var source in Module.Enemies((uint)OID.HydatosDelphyne))
+            if (source.CastInfo is { Action.ID: (uint)AID.FireToss, EventHappened: false } cast &&
+                WorldState.Actors.Find(cast.TargetID) is { } target && target.Position.InCircle(player.Position, 30f))
+                _overlaps.Add((source, cast, target, Module.CastFinishAt(cast, 0.5d)));
     }
 
     public override void Update()
     {
         if (_pending.Count > 0)
-            _pending.RemoveAll(p => p.Helper.IsDeadOrDestroyed || !p.Confirmed && p.Guard.IsDeadOrDestroyed ||
-                WorldState.CurrentTime > p.Activation.AddSeconds(0.6));
+            _pending.RemoveAll(p => !Valid(p));
     }
 }
 
@@ -170,12 +203,17 @@ public sealed class Ceto(WorldState ws, Actor primary) : SimpleBossModule(ws, pr
 
     internal bool BossDead => PrimaryActor.IsDeadOrDestroyed || PrimaryActor.HPMP.CurHP == 0;
 
-    // Keep nearby casts already in progress across Ceto's death, for at most one cast window.
+    // Ordinary casts get one cast window. A pending pull and its overlapping baits have their own deadlines.
     internal bool FinalCasts
     {
         get
         {
-            if (WorldState.CurrentTime >= _tailUntil)
+            var fate = WorldState.Client.ActiveFate.ID;
+            if (fate != 0 && fate != Info?.NameID)
+                return false;
+            if (FindComponent<Petrattraction>()?.HasFinalPull(fate == 0) == true)
+                return true;
+            if (fate == 0 || WorldState.CurrentTime >= _tailUntil)
                 return false;
             foreach (var oid in trash)
                 foreach (var add in Enemies(oid))
@@ -197,7 +235,7 @@ public sealed class Ceto(WorldState ws, Actor primary) : SimpleBossModule(ws, pr
     }
 
     protected override bool CheckPull() => base.CheckPull() && !BossDead && WorldState.Client.ActiveFate.ID == Info?.NameID;
-    public override bool CheckReset() => WorldState.Client.ActiveFate.ID != Info?.NameID || base.CheckReset() && !(BossDead && FinalCasts);
+    public override bool CheckReset() => BossDead ? !FinalCasts : WorldState.Client.ActiveFate.ID != Info?.NameID || base.CheckReset();
 
     protected override void UpdateModule()
     {

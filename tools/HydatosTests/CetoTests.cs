@@ -31,6 +31,8 @@ static class CetoTests
         CheckBaits(e, mob);
         CheckTail(e, mob);
         CheckTimeout();
+        CheckLastPull();
+        CheckOverlappingBaits();
         Console.WriteLine("Ceto checks passed");
     }
 
@@ -178,6 +180,125 @@ static class CetoTests
         e.Fate(0);
         e.Fate(1421);
         Check(e.Active == null, "Re-entering the FATE reactivated a dead boss");
+    }
+
+    static void CheckLastPull()
+    {
+        foreach (var mode in new[] { "resolve", "cancel", "despawn", "new fate", "early exit", "distant", "timeout", "no bait", "new bait", "dead target", "bait timeout" })
+        {
+            using var e = new Encounter(0x2765, 7955, 1421, 5);
+            e.Fate(1421);
+            e.Combat(true);
+            var guard = e.Spawn((uint)OID.FaithlessGuard, 2, fate: 1421);
+            var helper = e.Spawn((uint)OID.Helper, 0.5f, fate: 1421);
+            var mob = e.Spawn((uint)OID.HydatosDelphyne, 1.2f);
+            var target = e.Spawn(0, 0.5f, type: ActorType.Player);
+            Move(e, helper, mode == "distant" ? 51 : 3);
+            e.Cast(guard, (uint)AID.PetrattractionVisual, 3, helper.Position, target: helper);
+            e.Advance(0.5f);
+            e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+            e.Combat(false);
+            if (mode == "distant")
+            {
+                Check(e.Active == null, "Out-of-range pull retained Ceto");
+                continue;
+            }
+            Check(e.Active != null, "Ceto's death hid a guard's jump");
+            var pull = e.Module.Components.OfType<GenericKnockback>().Single();
+            Check(pull.ActiveKnockbacks(0, e.Player).ToArray().Single().ActorID == helper.InstanceID,
+                "Wrong source for the last pull");
+            if (mode is "cancel" or "early exit")
+            {
+                if (mode == "cancel")
+                    e.Stop(guard);
+                else
+                    e.Fate(0);
+                e.Advance(0.1f);
+                Check(e.Active == null, "Unconfirmed pull survived cancellation or early exit");
+                continue;
+            }
+            e.Advance(1.7f);
+            if (mode != "no bait")
+                e.Cast(mob, (uint)AID.FireToss, 3, target: target);
+            e.Advance(0.3f);
+            e.Hit(guard, (uint)AID.PetrattractionVisual, helper);
+            e.Stop(guard);
+            e.Advance(1);
+            e.Fate(mode == "new fate" ? 1424u : 0u);
+            if (mode == "new fate")
+            {
+                Check(e.Active == null, "Ceto held on to a different FATE");
+                continue;
+            }
+            Check(e.Active != null && pull.ActiveKnockbacks(0, e.Player).Length == 1, "Lost the confirmed pull on completion");
+            if (mode is "timeout" or "despawn")
+            {
+                if (mode == "despawn")
+                    e.World.Execute(new ActorState.OpDestroy(helper.InstanceID));
+                e.Advance(mode == "timeout" ? 0.6f : 0.1f);
+                Check(e.Active == null, "Stale helper kept Ceto active");
+                continue;
+            }
+            e.Hit(helper, (uint)AID.Petrattraction, e.Player);
+            e.Advance(0.1f);
+            if (mode == "no bait")
+            {
+                Check(e.Active == null, "Completed pull without overlapping casts retained Ceto");
+                continue;
+            }
+            Move(e, target, -8);
+            e.Advance(0.7f);
+            Check(e.Active != null && pull.ActiveKnockbacks(0, e.Player).Length == 0 && e.Hints().GoalZones.Count == 1,
+                "Missing spread after the last pull or duplicate pull");
+            var zone = e.Hints().ForbiddenZones.Single();
+            Check(zone.shapeDistance.Contains(new(-12.9f, 0)) && !zone.shapeDistance.Contains(new(-13.1f, 0)) &&
+                !zone.shapeDistance.Contains(default), "Last Fire Toss lost its moving center");
+            if (mode == "resolve")
+                e.Hit(mob, (uint)AID.FireToss, target);
+            if (mode == "new bait")
+            {
+                e.Stop(mob);
+                e.Cast(mob, (uint)AID.FireToss, 3, target: target);
+            }
+            if (mode == "dead target")
+                e.World.Execute(new ActorState.OpDead(target.InstanceID, true));
+            e.Advance(mode == "bait timeout" ? 1.2f : 0.1f);
+            Check(e.Active == null, $"Stale or unrelated Fire Toss kept Ceto active on {mode}");
+        }
+    }
+
+    static void CheckOverlappingBaits()
+    {
+        using var e = new Encounter(0x2765, 7955, 1421, 5);
+        e.Fate(1421);
+        e.Combat(true);
+        var guard = e.Spawn((uint)OID.FaithlessGuard, 2, fate: 1421);
+        var helper = e.Spawn((uint)OID.Helper, 0.5f, fate: 1421);
+        var personal = e.Spawn((uint)OID.HydatosDelphyne, 1.2f);
+        var other = e.Spawn((uint)OID.HydatosDelphyne, 1.2f);
+        var target = e.Spawn(0, 0.5f, type: ActorType.Player);
+        Move(e, target, 8);
+        e.Cast(guard, (uint)AID.PetrattractionVisual, 3, target: helper);
+        e.Advance(2.5f);
+        e.Hit(guard, (uint)AID.PetrattractionVisual, helper);
+        e.Stop(guard);
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Combat(false);
+        e.Cast(personal, (uint)AID.FireToss, 3, target: e.Player);
+        e.Cast(other, (uint)AID.FireToss, 3, target: target);
+        e.Fate(0);
+        e.Hit(helper, (uint)AID.Petrattraction, e.Player);
+        e.Advance(0.1f);
+        var mixed = e.Hints(guard);
+        Check(mixed.FindEnemy(guard)?.Priority == AIHints.Enemy.PriorityPointless && mixed.PredictedDamage.Single().Players[0] &&
+            mixed.ForbiddenZones.Single().shapeDistance.Contains(target.Position), "Wrong priorities or missing overlapping Fire Toss");
+        e.Stop(other);
+        e.Advance(0.1f);
+        var self = e.Hints();
+        Check(self.PredictedDamage.Single().Players[0] && self.ForbiddenZones.Count == 0 && self.GoalZones.Count == 0,
+            "Clearing a different bait also cleared the personal one");
+        e.Fate(1424);
+        Check(e.Active == null, "An overlapping bait carried into another FATE");
     }
 
     static void CheckTimeout()

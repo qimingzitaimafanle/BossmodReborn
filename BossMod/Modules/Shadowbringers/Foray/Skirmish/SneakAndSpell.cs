@@ -39,6 +39,10 @@ public sealed class SneakAndSpell(WorldState ws, Actor primary) : OpenWorldFate(
 {
     private static readonly uint[] adds = [(uint)OID.Signifer1, (uint)OID.Signifer2, (uint)OID.Signifer3, (uint)OID.Medicus, (uint)OID.Hoplomachus];
 
+    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
+    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
+    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);

@@ -42,6 +42,10 @@ public sealed class AttackOfTheSupersoldiers(WorldState ws, Actor primary) : Ope
 {
     private static readonly uint[] adds = [(uint)OID.MagitekBit, (uint)OID.FourthLegionSatellite];
 
+    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
+    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
+    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);

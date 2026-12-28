@@ -59,6 +59,10 @@ public sealed class SeeqAndDestroy(WorldState ws, Actor primary) : OpenWorldFate
     private static readonly uint[] adds = [(uint)OID.Henchman1, (uint)OID.Henchman2, (uint)OID.Henchman3, (uint)OID.Henchman4,
         (uint)OID.TamedPeiste, (uint)OID.TamedMada, (uint)OID.TamedLion, (uint)OID.TamedCyclops, (uint)OID.WarGarula];
 
+    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
+    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
+    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);

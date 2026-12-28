@@ -70,8 +70,15 @@ static class FrostmaneTests
 
         // Aim east with a different facing. The charge ends at its ground target.
         e.Cast(boss, (uint)AID.BrutalBeastCharge, 3.5f, new(20, 0), groundTarget: true);
-        e.CheckArea(boss, 3.5f, [new(19.9f, 6.9f), new(9, -6.9f)], [new(20.1f, 0), new(9, 7.1f), new(-1, 0)]);
+        e.CheckArea(boss, 3.5f, [new(20, 0), new(19.9f, 6.9f), new(9, -6.9f)], [new(20.1f, 0), new(9, 7.1f), new(-1, 0)]);
         e.Hit(boss, (uint)AID.BrutalBeastCharge, e.Player);
+        e.Stop(boss);
+        e.CheckClear();
+
+        // Both coordinates round down, shifting the rectangle away from its endpoint.
+        e.World.Execute(new ActorState.OpMove(boss.InstanceID, new WPos(0.015f, 0.015f).ToVec4()));
+        e.Cast(boss, (uint)AID.BrutalBeastCharge, 3.5f, new(16, 12), groundTarget: true);
+        e.CheckArea(boss, 3.5f, [new(16, 12), new(8, 6)], [new(16.08f, 12.06f), new(-1, -1)]);
         e.Stop(boss);
         e.CheckClear();
 
@@ -89,6 +96,19 @@ static class FrostmaneTests
         e.Cast(boss, (uint)AID.HeavyTailSmash, 3.5f, boss.Position, 180.Degrees());
         e.CheckArea(boss, 3.5f, [new(20, -17.9f), new(28, -8.1f)], [new(20, -18.1f), new(28, -7.9f), new(20, 5)]);
         e.Stop(boss);
+        e.CheckClear();
+
+        // Big Ripper Claw uses the cast direction, with no extra hitbox range or rear offset.
+        e.Cast(boss, (uint)AID.BigRipperClaw, 3.5f, boss.Position, 90.Degrees());
+        e.CheckArea(boss, 3.5f, [new(35.9f, 0), new(28, 7.9f), new(28, -7.9f)],
+            [new(36.1f, 0), new(28, 8.1f), new(28, -8.1f), new(15, 0), new(20, 5)]);
+        e.Fate(0);
+        Check(e.Active == null, "Big Ripper Claw outlived the FATE");
+        e.Fate(1416);
+        e.CheckArea(boss, 3.5f, [new(35.9f, 0)], [new(36.1f, 0), new(15, 0)]);
+        e.Hit(boss, (uint)AID.BigRipperClaw, e.Player);
+        e.Stop(boss);
+        e.CheckClear();
         e.World.Execute(new ActorState.OpStatus(boss.InstanceID, 0, default));
         var damageHint = e.Module.CalculateGlobalHints(e.Player).Single();
         Check(damageHint != combinedHint && damageHint != rangeHint, "Wrong hint after Pure Muscle expired");

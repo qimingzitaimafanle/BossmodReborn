@@ -116,11 +116,22 @@ sealed class FlawlessBubbles(BossModule module) : Components.GenericAOEs(module,
         _graves.Remove(id);
     }
 }
+sealed class AvoidXzomitPulls(BossModule module) : AvoidSplashPulls(module, (uint)OID.Xzomit)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        // The module can outlive Khalamari to handle the remaining bubbles.
+        if (Module is Khalamari { BossDead: false })
+            base.AddAIHints(slot, actor, assignment, hints);
+    }
+}
+
 sealed class KhalamariStates : StateMachineBuilder
 {
     public KhalamariStates(Khalamari module) : base(module)
     {
         TrivialPhase()
+            .ActivateOnEnter<AvoidXzomitPulls>()
             .ActivateOnEnter<MantleDrill>()
             .ActivateOnEnter<WatergaIII>()
             .ActivateOnEnter<FlawlessBubbles>()

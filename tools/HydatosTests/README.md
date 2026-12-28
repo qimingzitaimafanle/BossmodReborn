@@ -22,7 +22,7 @@ The Piasa checks cover both Feathercut variants, plume selection from the cast p
 
 The King Goldemar checks cover FATE entry and exit, Hellclap targeting, pathfinding into the shared safe area of two knight donuts, and simultaneous ground circles that outlast the boss's Dunur Strike cast. The donut's inner radius is a conservative estimate. The tests also exercise overlapping Accursed Pox and Burst casts, petrification, interruption, grenade mutation and positioning to avoid an incidental pull.
 
-The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast.
+The Provenance Watcher checks cover entering during flight, escaping three lanes without an attack target, the two raidwide ranges, Chillstorm's inner edge, Charybdis pulses, overlapping hazards, both Hot Tail hits, four-hit Akh Morn stacks and death during a cast. They verify that early and late Ice and Levin confirmations update the center and timing of Chillstorm without postponing a pending hit.
 
 The Daphne checks exercise Spellwind and gaze range, concurrent tentacles and cross attacks, delayed Netherwater resolution for a solo player, unreachable or unsafe stack targets and ambient enemies. Val Mole and Val Mantis checks cover overlapping casts, mutation, range filtering and a positioning preference that yields to stacks and mandatory dodges.
 The Leuke checks cover joining during Mean Thrash, the three Sweet Nectar directions and ranges, Main Trap's original target, FATE changes and death during a cast.

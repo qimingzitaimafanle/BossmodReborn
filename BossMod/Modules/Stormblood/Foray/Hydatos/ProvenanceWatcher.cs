@@ -99,8 +99,8 @@ class IceAndLevin(BossModule module) : Components.GenericAOEs(module, (uint)AID.
     // Hits just past 10y rule out the old 11y safe center.
     private static readonly AOEShapeDonut donut = new(10f, 40f);
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) =>
-        _aoe.Length > 0 && _aoe[0].Activation.AddSeconds(1) >= WorldState.CurrentTime ? _aoe : [];
+    private bool Pending => _aoe.Length > 0 && _aoe[0].Activation.AddSeconds(1) >= WorldState.CurrentTime;
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => Pending ? _aoe : [];
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -120,7 +120,11 @@ class IceAndLevin(BossModule module) : Components.GenericAOEs(module, (uint)AID.
     {
         if (spell.Action.ID == (uint)AID.IceAndLevin)
         {
-            _aoe = [new(donut, caster.Position, default, WorldState.FutureTime(1d))];
+            // A delayed confirmation can arrive less than a second before the helper hits.
+            var activation = WorldState.FutureTime(1d);
+            if (Pending)
+                activation = _aoe[0].Activation.Clamp(WorldState.CurrentTime, activation);
+            _aoe = [new(donut, caster.Position, default, activation)];
         }
         else if (spell.Action.ID == WatchedAction)
         {

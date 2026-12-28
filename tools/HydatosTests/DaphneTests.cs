@@ -64,6 +64,8 @@ static class DaphneTests
         e.Cast(e.Boss, (uint)AID.BullersDrop, 3, target: e.Player);
         e.CheckClear();
         CheckEncounter();
+        CheckWildCasts();
+        CheckMolePositioning();
         Console.WriteLine("Daphne checks passed");
     }
     static void CheckEncounter()
@@ -171,6 +173,121 @@ static class DaphneTests
         Check(stack.Stacks.Count == 0, "Dead stack target retained");
         e.CheckClear();
     }
+    static void CheckWildCasts()
+    {
+        using var e = new Encounter(0x2744, 7967, 1417, 6.875f);
+        var first = e.Spawn(0x26BD, 1.4f, 8042);
+        var second = e.Spawn(0x26BD, 1.4f, 8042);
+        var mantis = e.Spawn(0x26BB, 1.8f, 8040);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        int Notices() => e.Module.CalculateGlobalHints(e.Player).Count;
+        e.Fate(1417);
+        e.Combat(true);
+        e.World.Execute(new ActorState.OpTarget(first.InstanceID, other.InstanceID));
+        Move(e, first, new(8, 0));
+        e.Cast(first, (uint)AID.MoleAWhack, 3, new(5, 0));
+        Move(e, first, new(11, 0));
+        e.CheckArea(first, 3, [new(-0.9f, 0), new(5, 5.9f)], [new(-1.1f, 0), new(5, 6.1f)]);
+        e.Cast(second, (uint)AID.MoleAWhack, 3, new(-5, 0));
+        var arms = Enumerable.Range(0, 4).Select(_ => e.Spawn(0x276E, 7.2f, 7967, 1417)).ToArray();
+        for (var i = 0; i < arms.Length; ++i)
+            e.Cast(arms[i], (uint)(i < 2 ? AID.Upburst : AID.Wallop), i < 2 ? 3.5f : 4);
+        Check(e.Areas().Length == 6 && e.Hints().ForbiddenZones.Count == 6, "Overlapping wild casts or tentacles lost");
+        e.Stop(first);
+        Check(e.Areas().Length == 5 && e.Areas().Any(z => z.ActorID == second.InstanceID), "Cancelled the wrong mole");
+        foreach (var arm in arms)
+            e.Stop(arm);
+        Move(e, e.Player, new(31.1f, 0));
+        e.CheckClear();
+        Move(e, e.Player, new(30.9f, 0));
+        e.CheckArea(second, 3, [default], [new(1.1f, 0)]);
+        e.Hit(second, (uint)AID.MoleAWhack, second);
+        e.Stop(second);
+        e.CheckClear();
+
+        e.Cast(first, (uint)AID.HeadButt, 3, facing: 90.Degrees());
+        Check(e.Areas().Length == 1, "Cone crossing the arena edge hidden");
+        Move(e, e.Player, new(-31, 0));
+        e.CheckClear();
+        Move(e, e.Player, default);
+        e.CheckArea(first, 3, [new(5.9f, 0), new(2, 3.4f)], [new(6.1f, 0), new(2, 3.6f), new(-1, 0)]);
+        e.Stop(first);
+        e.Cast(first, (uint)AID.MoleMutation, 5);
+        Check(Notices() == 0, "Unrelated mole mutation announced");
+        e.Stop(first);
+        e.World.Execute(new ActorState.OpTarget(first.InstanceID, e.Player.InstanceID));
+        e.Cast(first, (uint)AID.MoleMutation, 5);
+        Check(Notices() == 1, "Missing mole mutation");
+        e.Stop(first);
+        e.World.Execute(new ActorState.OpSizeChange(first.InstanceID, 8.7f));
+        e.Cast(first, (uint)AID.Trounce, 3.5f);
+        e.CheckArea(first, 3.5f, [new(0, 19.9f), new(2, 3.6f)], [new(0, 20.1f), new(2, 3.4f), new(0, -1)]);
+        e.Stop(first);
+        e.World.Execute(new ActorState.OpTarget(mantis.InstanceID, e.Player.InstanceID));
+        e.Cast(mantis, (uint)AID.MantisMutation, 5);
+        Check(Notices() == 1, "Missing mantis mutation");
+        e.Stop(mantis);
+        e.World.Execute(new ActorState.OpSizeChange(mantis.InstanceID, 3.3f));
+        e.Cast(mantis, (uint)AID.StandingChineMutated, 3, target: other);
+        e.CheckClear();
+        e.Cast(mantis, (uint)AID.StandingChineMutated, 3, target: e.Player);
+        Check(e.Hints().PredictedDamage.Single().Activation == e.World.FutureTime(2.5), "Wrong mutated Standing Chine timing");
+        e.Cast(mantis, (uint)AID.Puncture, 3, facing: 90.Degrees());
+        e.CheckArea(mantis, 3, [new(6.9f, 1.4f)], [new(7.1f, 0), new(2, 1.6f), new(-1, 0)]);
+        e.Stop(mantis);
+        e.CheckClear();
+    }
+
+    static void CheckMolePositioning()
+    {
+        using var e = new Encounter(0x2744, 7967, 1417, 6.875f);
+        e.Fate(1417);
+        e.Combat(true);
+        e.World.Execute(new ActorState.OpCombat(e.Player.InstanceID, true));
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        var helper = e.Spawn(0x276B, 0.5f, 7967, 1417);
+        var arm = e.Spawn(0x276E, 7.2f, 7967, 1417);
+        var small = e.Spawn(0x26BD, 1.4f, 8042);
+        var large = e.Spawn(0x26BD, 8.7f, 8042);
+        Move(e, small, new(5, 0));
+        Move(e, large, new(13, 0));
+        foreach (var mole in new[] { small, large })
+        {
+            e.World.Execute(new ActorState.OpCombat(mole.InstanceID, true));
+            e.World.Execute(new ActorState.OpTarget(mole.InstanceID, other.InstanceID));
+        }
+        var hints = e.Hints(small);
+        var cost = hints.GoalZones.Single();
+        Check(hints.ForbiddenZones.Count == 0 && hints.FindEnemy(small)!.Priority == AIHints.Enemy.PriorityUndesirable &&
+            cost(default) == -0.5f && cost(new(-1.3f, 0)) < 0 && cost(new(-1.5f, 0)) == 0 && cost(new(26.6f, 0)) < 0 &&
+            cost(new(26.8f, 0)) == 0, "Wrong splash cost, range or target priority");
+        hints.GoalZones.Add(AIHints.GoalSingleTarget(e.Boss.Position, 9.875f));
+        var route = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
+        Check(route.Destination is { } melee && melee.InCircle(default, 9.875f) && cost(melee) == 0, "No clear melee alternative");
+        e.Cast(arm, (uint)AID.Upburst, 3.5f, new(-4, 0));
+        var dodge = e.Hints();
+        dodge.AddForbiddenZone(new SDInvertedCircle(new(7, 0), 1.5f), e.World.FutureTime(3));
+        route = NavigationDecision.Build(new(), e.World.CurrentTime, dodge, e.Player);
+        Check(route.Destination is { } only && only.InCircle(new(7, 0), 1.5f) && cost(only) < 0, "Splash cost blocked the only escape");
+        e.Stop(arm);
+        Move(e, other, new(12, 0));
+        e.World.Execute(new ActorState.OpIcon(other.InstanceID, (uint)IconID.Stackmarker, other.InstanceID));
+        var stack = e.Hints();
+        Check(stack.GoalZones.Count == 0 && stack.ForbiddenZones.Single().shapeDistance.Contains(default), "Moles competed with Netherwater");
+        e.Cast(small, (uint)AID.MoleAWhack, 3, other.Position);
+        Check(e.Hints().ForbiddenZones.Single().shapeDistance.Contains(other.Position), "Stack overrode an earlier Mole-a-whack");
+        e.Stop(small);
+        e.Hit(helper, (uint)AID.Netherwater, other);
+        Check(e.Hints().GoalZones.Count == 1, "Mole preference did not resume after Netherwater");
+        e.World.Execute(new ActorState.OpIcon(e.Player.InstanceID, (uint)IconID.Stackmarker, e.Player.InstanceID));
+        Check(e.Hints().GoalZones.Count == 0, "Own stack still affected by mole positioning");
+        e.Hit(helper, (uint)AID.Netherwater, e.Player);
+        e.World.Execute(new ActorState.OpAggroPlayer(large.InstanceID, true));
+        e.World.Execute(new ActorState.OpTarget(small.InstanceID, e.Player.InstanceID));
+        Check(e.Hints().GoalZones.Count == 0, "Already engaged moles still affected positioning");
+        e.CheckClear();
+    }
+
     static void CheckAmbient(Encounter e)
     {
         var mantis = e.Spawn(0x26BB, 1.8f, 8040);

@@ -26,14 +26,7 @@ static class PiasaTests
         e.CheckArea(boss, 2.5f, [new(1.9f, 9.9f)], [new(2.1f, 8), new(0, 10.1f), new(0, -1)]);
         e.Stop(boss);
         e.CheckClear();
-        e.Cast(boss, (uint)AID.WindUnbound, 3);
-        Move(e, e.Player, new(43.3f, 0));
-        var wind = e.Hints().PredictedDamage.Single();
-        Check(wind.Players[0] && wind.Activation == e.World.FutureTime(2.5) && wind.Type == AIHints.PredictedDamageType.Raidwide,
-            "Missing Wind Unbound hitbox or timing");
-        Move(e, e.Player, new(43.4f, 0));
-        e.CheckClear();
-        e.Stop(boss);
+        WindUnbound();
         e.Cast(boss, (uint)AID.Molt, 3);
         Check(e.Module.CalculateGlobalHints(e.Player).Count == 1, "Molt missing plume warning");
         e.Stop(boss);
@@ -53,6 +46,42 @@ static class PiasaTests
 
     static void Move(Encounter e, Actor actor, WPos p) => e.World.Execute(new ActorState.OpMove(actor.InstanceID, p.ToVec4()));
 
+    static void WindUnbound()
+    {
+        using var e = new Encounter(0x2762, 8073, 1415, 3.36f);
+        var other = e.Spawn(0, 0.5f, type: ActorType.Player);
+        e.World.Execute(new PartyState.OpModify(1, new(2, other.InstanceID, false)));
+        e.Combat(true);
+        e.Cast(e.Boss, (uint)AID.WindUnbound, 3);
+        var resolution = e.World.FutureTime(2.5);
+        e.Advance(1);
+        e.Fate(1415);
+        Move(e, e.Player, new(43.3f, 0));
+        Move(e, other, new(43.4f, 0));
+        var hints = e.Hints();
+        var wind = hints.PredictedDamage.Single();
+        Check(wind.Players[0] && !wind.Players[1] && wind.Activation == resolution && wind.Type == AIHints.PredictedDamageType.Raidwide,
+            "Missing Wind Unbound hitbox or timing on entry");
+        Check(hints.ForbiddenZones.Count == 0 && e.Module.CalculateGlobalHints(e.Player).Count == 1, "Expected a mitigation warning");
+        e.Advance(1.3f);
+        Check(e.Hints().PredictedDamage.Single().Activation == resolution, "Wind Unbound timing drifted at the end of the cast bar");
+        Move(e, e.Player, new(43.4f, 0));
+        e.CheckClear();
+        Check(e.Module.CalculateGlobalHints(e.Player).Count == 0, "Wind Unbound warning out of range");
+        Move(e, other, default);
+        var moved = e.Hints().PredictedDamage.Single();
+        Check(!moved.Players[0] && moved.Players[1], "Wind Unbound ignored a party member moving into range");
+        e.Hit(e.Boss, (uint)AID.WindUnbound, e.Boss);
+        e.Stop(e.Boss);
+        e.CheckClear();
+        Move(e, e.Player, default);
+        e.Cast(e.Boss, (uint)AID.WindUnbound, 3);
+        Check(e.Hints().PredictedDamage.Single().Players[0], "Missing second Wind Unbound");
+        e.World.Execute(new ActorState.OpDead(e.Boss.InstanceID, true));
+        e.Advance(0.1f);
+        Check(e.Active == null, "Wind Unbound survived the boss's death");
+    }
+
     static void FeathercutHit(Encounter e, Actor target)
     {
         var hit = new ActorCastEvent(new(ActionType.Spell, (uint)AID.Feathercut), e.Boss.InstanceID, 0, 1, default, 0, 0, default);
@@ -70,13 +99,13 @@ static class PiasaTests
         e.Cast(e.Boss, (uint)AID.Feathercut, 2.5f, new(6, 0));
         var aoes = e.Areas();
         var burst = aoes.Single(z => z.ActorID == plume.InstanceID);
-        Check(aoes.Length == 2 && burst.Origin.AlmostEqual(plume.Position, 0.05f) && burst.Activation == e.World.FutureTime(3.85) &&
+        Check(burst.Activation == e.World.FutureTime(2.95), "Predicted sleep too late for an early burst");
+        Check(aoes.Length == 2 && burst.Origin.AlmostEqual(plume.Position, 0.05f) &&
             burst.Check(new(6, 27.9f)) && !burst.Check(new(6, 28.1f)), "Wrong cast origin, plume or sleep radius");
-        var hints = e.Hints();
-        var route = NavigationDecision.Build(new(), e.World.CurrentTime, hints, e.Player);
-        Check(route.Destination is { } dest && !burst.Check(dest) && route.TimeToGoal < 3.85f, "No escape before sleep");
         e.Stop(e.Boss);
         e.CheckClear();
+
+        EscapePlume(e, plume);
 
         Move(e, plume, new(0, 14));
         e.Cast(e.Boss, (uint)AID.Feathercut, 2.5f, new(6, 0));
@@ -85,14 +114,49 @@ static class PiasaTests
         FeathercutHit(e, other);
         e.Stop(e.Boss);
         var actual = e.Areas().Single();
-        Check(actual.ActorID == other.InstanceID && actual.Activation == e.World.FutureTime(1.85),
+        Check(actual.ActorID == other.InstanceID && actual.Activation == e.World.FutureTime(0.95),
             "Feathercut hit did not correct the sleep source");
         e.Hit(plume, (uint)AID.ThermalTumult, plume);
         Check(e.Areas().Length == 1, "Unrelated plume cleared the pending sleep");
+        e.Advance(1);
+        Check(e.Hints().ForbiddenZones.Single().activation <= e.World.CurrentTime, "The early burst was still marked as future damage");
         e.Hit(other, (uint)AID.ThermalTumult, other);
         e.CheckClear();
         FeathercutHit(e, plume);
-        e.Advance(5);
+        e.Advance(3.8f);
+        Check(e.Areas().Single().ActorID == plume.InstanceID, "Earlier burst prediction shortened the fallback timeout");
+        e.Advance(0.1f);
+        e.CheckClear();
+    }
+
+    static void EscapePlume(Encounter e, Actor plume)
+    {
+        e.Cast(e.Boss, (uint)AID.Feathercut, 2.5f, new(6, 0));
+        var path = new NavigationDecision.Context();
+        // Destination can be an intermediate waypoint. Replan at walking speed through both deadlines.
+        for (var i = 0; i < 29; ++i)
+        {
+            var hints = e.Hints();
+            hints.Normalize();
+            path.Invalidate();
+            var route = NavigationDecision.Build(path, e.World.CurrentTime, hints, e.Player);
+            if (route.Destination is { } dest)
+            {
+                var step = dest - e.Player.Position;
+                Move(e, e.Player, step.Length() > 0.6f ? e.Player.Position + 0.6f * step.Normalized() : dest);
+            }
+            e.Advance(0.1f);
+            if (i == 19)
+            {
+                Check(!e.Areas().Single(a => a.ActorID == e.Boss.InstanceID).Check(e.Player.Position), "Walked into Feathercut");
+                FeathercutHit(e, plume);
+                e.Stop(e.Boss);
+            }
+        }
+        var burst = e.Areas().Single();
+        Check(burst.Activation > e.World.CurrentTime && !burst.Check(e.Player.Position) && !e.Player.Position.InCircle(plume.Position, 20),
+            "No escape before early sleep");
+        e.Hit(plume, (uint)AID.ThermalTumult, plume);
         e.CheckClear();
     }
 
@@ -118,7 +182,8 @@ static class PiasaTests
         FeathercutHit(e, plume);
         e.Stop(e.Boss);
         e.Advance(2.8f);
-        Check(e.Areas().Single().ActorID == plume.InstanceID, "Late sleep lost after the earliest burst time");
+        Check(e.Areas().Single().ActorID == plume.InstanceID && e.Hints().ForbiddenZones.Single().shapeDistance.Contains(plume.Position),
+            "Late sleep lost after the earliest burst time");
         e.Hit(plume, sleep, plume);
         e.CheckClear();
 

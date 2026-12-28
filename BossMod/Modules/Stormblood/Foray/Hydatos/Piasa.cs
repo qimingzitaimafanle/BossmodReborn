@@ -36,17 +36,33 @@ sealed class FeatherBreeze(BossModule module) : Components.SimpleAOEs(module, (u
 
 sealed class WindUnbound(BossModule module) : Components.RaidwideCast(module, (uint)AID.WindUnbound, "Mitigate Wind Unbound!")
 {
+    private float Radius => 40f + Module.PrimaryActor.HitboxRadius;
+    private WPos _origin;
+    private DateTime _activation;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster != Module.PrimaryActor || spell.Action.ID != WatchedAction)
+            return;
+        base.OnCastStarted(caster, spell);
+        _origin = spell.LocXZ;
+        // Keep the predicted impact stable when the cast bar reaches zero before the action event.
+        _activation = Module.CastFinishAt(spell);
+    }
+
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (Active && actor.Position.InCircle(_origin, Radius))
+            base.AddGlobalHints(actor, hints);
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        foreach (var caster in Casters)
-        {
-            if (caster.CastInfo is { } spell)
-            {
-                var targets = Raid.WithSlot().MaskInRadius(spell.LocXZ, 40f + caster.HitboxRadius);
-                if (targets != default)
-                    hints.AddPredictedDamage(targets, Module.CastFinishAt(spell));
-            }
-        }
+        if (!Active)
+            return;
+        var targets = Raid.WithSlot().MaskInRadius(_origin, Radius);
+        if (targets != default)
+            hints.AddPredictedDamage(targets, _activation);
     }
 }
 
@@ -69,8 +85,9 @@ sealed class Wingbeat(BossModule module) : Components.SimpleAOEs(module, (uint)A
 
 sealed class ThermalTumult(BossModule module) : Components.GenericAOEs(module, (uint)AID.ThermalTumult, "Leave the plume before it puts you to sleep!")
 {
-    // Bursts have followed Feathercut by 1.9-2.8s. Aim for the earliest hit and keep the warning until resolution.
-    private const double BurstDelay = 1.85;
+    // A plume can burst about a second after Feathercut. Keep the warning through later bursts.
+    private const double BurstDelay = 0.95;
+    private const double BurstTimeout = 3.85; // measured from Feathercut, independent of the predicted burst time
     private static readonly AOEShapeCircle circle = new(20f);
     private readonly List<AOEInstance> _aoes = [];
     private ulong _candidate;
@@ -83,7 +100,7 @@ sealed class ThermalTumult(BossModule module) : Components.GenericAOEs(module, (
         {
             var aoe = _aoes[i];
             if (WorldState.Actors.Find(aoe.ActorID) is not { IsDeadOrDestroyed: false } plume ||
-                aoe.Activation != default && aoe.Activation.AddSeconds(2) <= WorldState.CurrentTime)
+                aoe.Activation != default && aoe.Activation.AddSeconds(BurstTimeout - BurstDelay) <= WorldState.CurrentTime)
                 _aoes.RemoveAt(i);
             else
                 _aoes[i] = aoe with { Origin = plume.Position.Quantized() };

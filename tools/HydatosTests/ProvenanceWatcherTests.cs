@@ -126,6 +126,39 @@ static class ProvenanceWatcherTests
         Check(e.Areas().Single().Activation == e.World.FutureTime(1), "Chillstorm cleared before instant damage");
         e.Hit(helper, (uint)AID.Chillstorm, helper);
         e.CheckClear();
+
+        // A late confirmation should update the origin without extending the safe movement window.
+        e.Cast(e.Boss, (uint)AID.IceAndLevin, 5, new(2, 0));
+        var planned = e.Areas().Single().Activation;
+        e.Advance(4.75f);
+        e.Hit(e.Boss, (uint)AID.IceAndLevin, e.Boss);
+        e.Stop(e.Boss);
+        var confirmed = e.Areas().Single();
+        var zone = e.Hints().ForbiddenZones.Single();
+        Check(confirmed.Activation == planned && zone.activation == planned, "Late Ice and Levin postponed Chillstorm");
+        Check(confirmed.Origin == e.Boss.Position && zone.shapeDistance.Contains(new(11, 0)), "Chillstorm kept the cast's old center");
+        e.Hit(helper, (uint)AID.Chillstorm, helper);
+        e.CheckClear();
+
+        e.Cast(e.Boss, (uint)AID.IceAndLevin, 5);
+        e.Advance(4.25f);
+        e.Hit(e.Boss, (uint)AID.IceAndLevin, e.Boss);
+        e.Stop(e.Boss);
+        Check(e.Areas().Single().Activation == e.World.FutureTime(1), "Early Ice and Levin did not advance Chillstorm");
+        e.Advance(2.25f);
+        e.CheckClear();
+        e.Hit(e.Boss, (uint)AID.IceAndLevin, e.Boss);
+        Check(e.Areas().Single().Activation == e.World.FutureTime(1), "Late entry reused an expired Chillstorm");
+        e.Hit(helper, (uint)AID.Chillstorm, helper);
+        e.CheckClear();
+
+        e.Cast(e.Boss, (uint)AID.IceAndLevin, 5);
+        e.Advance(5.75f);
+        e.Hit(e.Boss, (uint)AID.IceAndLevin, e.Boss);
+        e.Stop(e.Boss);
+        Check(e.Hints().ForbiddenZones.Single().activation == e.World.CurrentTime, "Overdue Chillstorm should be immediate");
+        e.Hit(helper, (uint)AID.Chillstorm, helper);
+        e.CheckClear();
     }
 
     static void Wind(Encounter e)

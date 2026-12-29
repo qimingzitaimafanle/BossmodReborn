@@ -40,7 +40,7 @@ sealed class DarkArrivisme(BossModule module) : Components.SimpleAOEs(module, (u
 
 sealed class AnEndToAtrocitiesStates : StateMachineBuilder
 {
-    public AnEndToAtrocitiesStates(BossModule module) : base(module)
+    public AnEndToAtrocitiesStates(AnEndToAtrocities module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<BreakIII>()
@@ -50,7 +50,8 @@ sealed class AnEndToAtrocitiesStates : StateMachineBuilder
             .ActivateOnEnter<ArrestingGaze>()
             .ActivateOnEnter<Jettatura>()
             .ActivateOnEnter<MalevolentGaze>()
-            .ActivateOnEnter<DarkArrivisme>();
+            .ActivateOnEnter<DarkArrivisme>()
+            .Raw.Update = () => module.PrimaryActor.IsDeadOrDestroyed && !module.HasNearbyAdds();
     }
 }
 
@@ -59,9 +60,25 @@ public sealed class AnEndToAtrocities(WorldState ws, Actor primary) : OpenWorldF
 {
     private static readonly uint[] adds = [(uint)OID.Signifer, (uint)OID.Aquilifer, (uint)OID.Wepwawet, (uint)OID.HapiAnkh, (uint)OID.LabChocobo, (uint)OID.PerverseShade];
 
-    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
-    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
-    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+    protected override bool CheckPull() => WorldState.CurrentCFCID == 778 && PrimaryActor.FateID == 1727 && PrimaryActor.IsTargetable
+        && PrimaryActor.InCombat && Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) == true;
+
+    public override bool CheckReset() => (!PrimaryActor.InCombat || PrimaryActor.IsDeadOrDestroyed || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true)
+        && !HasNearbyAdds();
+
+    // The last aquilifer can start a cast after Fabineau dies.
+    internal bool HasNearbyAdds()
+    {
+        if (Raid.Player() is not { } player)
+            return false;
+
+        foreach (var oid in adds)
+            foreach (var add in Enemies(oid))
+                if (add.FateID == 1727 && add.InCombat && !add.IsDeadOrDestroyed && player.Position.InCircle(add.Position, 60f))
+                    return true;
+
+        return false;
+    }
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
@@ -71,13 +88,14 @@ public sealed class AnEndToAtrocities(WorldState ws, Actor primary) : OpenWorldF
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.CalculateModuleAIHints(slot, actor, assignment, hints);
         var count = hints.PotentialTargets.Count;
         for (var i = 0; i < count; ++i)
         {
             var e = hints.PotentialTargets[i];
             e.Priority = e.Actor.OID switch
             {
-                (uint)OID.Boss => 1,
+                (uint)OID.Boss when e.Actor == PrimaryActor && e.Actor.IsTargetable && e.Actor.InCombat && !e.Actor.IsDeadOrDestroyed => 1,
                 _ when e.Actor.InCombat => 0,
                 _ => AIHints.Enemy.PriorityUndesirable
             };

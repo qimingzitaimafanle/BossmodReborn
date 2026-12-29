@@ -47,83 +47,91 @@ class RockCutter(BossModule module) : Components.SingleTargetDelayableCast(modul
 class AncientQuake(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.AncientQuake, (uint)AID.AncientQuakeAOE, 0.8f);
 class Roxxor(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.Roxxor, 6f);
 
+// Each visual produces a single raidwide, split across two helper packets.
+sealed class TowerRaidwides(BossModule module) : Components.RaidwideCastsDelay(module,
+    [(uint)AID.TowerRound, (uint)AID.ControlTower], [(uint)AID.TowerRoundAOE, (uint)AID.ControlTowerAOE, (uint)AID.SanctionAOE], 0.8d)
+{
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        // Sanction is instant. The tower casts also let us refine their predicted time.
+        if (spell.Action.ID is (uint)AID.Sanction or (uint)AID.TowerRound or (uint)AID.ControlTower)
+            Activation = WorldState.FutureTime(Delay);
+        else if (Activation != default)
+            base.OnEventCast(caster, spell);
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (!spell.EventHappened && spell.Action.ID is (uint)AID.TowerRound or (uint)AID.ControlTower)
+            Activation = default;
+    }
+
+    public override void Update()
+    {
+        if (Activation != default && WorldState.CurrentTime > Activation.AddSeconds(0.6d))
+            Activation = default;
+    }
+}
+
 class ControlTowerAppear(BossModule module) : Components.GenericAOEs(module)
 {
     private readonly List<AOEInstance> _aoes = [with(3)];
-    private static readonly AOEShapeCircle circle = new(6f);
-    private readonly List<Polygon> activeTowers = [with(3)];
+    private static readonly AOEShapeCircle _circle = new(6f);
+    private readonly List<Polygon> _activeTowers = [with(3)];
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectionsMarshal.AsSpan(_aoes);
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID == (uint)AID.ControlTowerAppear)
-        {
-            var count = _aoes.Count;
-            var pos = spell.LocXZ;
-            for (var i = 0; i < count; ++i) // prevent duplicates, each tower got 2 casters
-            {
-                if (_aoes[i].Origin == pos)
-                {
-                    return;
-                }
-            }
-            _aoes.Add(new(circle, pos, default, Module.CastFinishAt(spell)));
-        }
+        if (spell.Action.ID != (uint)AID.ControlTowerAppear)
+            return;
+        // Two helpers cast at each location. Draw one circle and one AI zone.
+        var pos = spell.LocXZ;
+        foreach (var aoe in _aoes)
+            if (aoe.Origin.AlmostEqual(pos, 0.1f))
+                return;
+        _aoes.Add(new(_circle, pos, activation: Module.CastFinishAt(spell), shapeDistance: new SDCircle(pos, 6f)));
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        var id = spell.Action.ID;
-        if (id == (uint)AID.ControlTowerAppear)
+        var pos = spell.LocXZ;
+        if (spell.Action.ID == (uint)AID.ControlTowerAppear)
         {
+            if (!spell.EventHappened)
+                foreach (var helper in Module.Enemies((uint)OID.Helper))
+                    if (helper != caster && helper.CastInfo is { } other && other.Action.ID == spell.Action.ID && other.LocXZ.AlmostEqual(pos, 0.1f))
+                        return;
 
-            var pos = spell.LocXZ;
-            var countA = _aoes.Count;
-
-            for (var i = 0; i < countA; ++i)
-            {
-                if (_aoes[i].Origin == pos)
+            for (var i = 0; i < _aoes.Count; ++i)
+                if (_aoes[i].Origin.AlmostEqual(pos, 0.1f))
                 {
                     _aoes.RemoveAt(i);
                     break;
                 }
-            }
-            var countT = activeTowers.Count;
-            for (var i = 0; i < countT; ++i) // prevent duplicates, each tower got 2 casters to circumvent target limit
-            {
-                if (activeTowers[i].Center.AlmostEqual(pos, 0.1f))
-                {
+            if (!spell.EventHappened)
+                return;
+            foreach (var tower in _activeTowers)
+                if (tower.Center.AlmostEqual(pos, 0.1f))
                     return;
-                }
-            }
-
-            activeTowers.Add(new Polygon(caster.Position, 5.5f, 20)); // tower + player hitbox radius is slightly smaller than AOE
-            Arena.Bounds = new ArenaBoundsCustom(CE44FamiliarFace.ArenaPolygon, [.. activeTowers]);
+            _activeTowers.Add(new Polygon(caster.Position, 5.5f, 20));
+            RebuildBounds();
         }
-        else if (id == (uint)AID.Towerfall)
+        else if (spell.Action.ID == (uint)AID.Towerfall && spell.EventHappened)
         {
-            _aoes.Clear();
-            var count = activeTowers.Count;
-            var pos = caster.Position;
-            for (var i = 0; i < count; ++i)
-            {
-                if (activeTowers[i].Center == pos)
+            // Another pair of towers can be appearing while the previous pair falls.
+            for (var i = 0; i < _activeTowers.Count; ++i)
+                if (_activeTowers[i].Center.AlmostEqual(pos, 0.1f))
                 {
-                    activeTowers.RemoveAt(i); // depending on timings new towers can appear before old ones disappear, so we cant just clear them
-                    if (--count != 0)
-                    {
-                        Arena.Bounds = new ArenaBoundsCustom(CE44FamiliarFace.ArenaPolygon, [.. activeTowers]);
-                    }
-                    else
-                    {
-                        Arena.Bounds = CE44FamiliarFace.DefaultArena;
-                    }
-                    return;
+                    _activeTowers.RemoveAt(i);
+                    RebuildBounds();
+                    break;
                 }
-            }
         }
     }
+
+    private void RebuildBounds() => Arena.Bounds = _activeTowers.Count == 0 ? CE44FamiliarFace.DefaultArena
+        : new ArenaBoundsCustom(CE44FamiliarFace.ArenaPolygon, [.. _activeTowers]);
 }
 
 // note: we could predict aoes way in advance, when FallingTower actors are created - they immediately have correct rotation
@@ -216,6 +224,7 @@ class CE44FamiliarFaceStates : StateMachineBuilder
             .ActivateOnEnter<RockCutter>()
             .ActivateOnEnter<AncientQuake>()
             .ActivateOnEnter<Roxxor>()
+            .ActivateOnEnter<TowerRaidwides>()
             .ActivateOnEnter<ControlTowerAppear>()
             .ActivateOnEnter<Towerfall>()
             .ActivateOnEnter<ExtremeEdge>()

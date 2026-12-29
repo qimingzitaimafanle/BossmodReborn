@@ -24,7 +24,7 @@ public enum AID : uint
     Eruption = 23960, // Helper->location, 3.0s cast, range 8 circle aoe
     FireTankbuster = 23961, // Boss->player, 5.0s cast, single-target
     FireRaidwide = 23962, // Boss->self, 5.0s cast, single-target, visual
-    FireRaidwideAOE = 23963 // Helper->self, no cast, ???
+    FireRaidwideAOE = 23963 // Helper->self, no cast, raidwide
 }
 
 // these three main mechanics can overlap in a complex way, so we have a single component to handle them. Potential options:
@@ -58,17 +58,25 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
         if (_bombsActivation != default)
         {
             var countB = _bombs.Count;
-            var aoesBLen = countB;
+            var previews = _cycloneAOEs.Count;
+            var aoesBLen = countB + previews;
             if (_aoesBBuffer.Length < aoesBLen)
             {
                 _aoesBBuffer = new AOEInstance[aoesBLen];
             }
 
             var aoesB = _aoesBBuffer;
+            // The clones start casting just before the last pair of bombs resolves.
+            // Preview their lanes without blocking the current bomb safe spots.
+            for (var i = 0; i < previews; ++i)
+            {
+                aoesB[i] = _cycloneAOEs[i];
+                aoesB[i].Risky = false;
+            }
             for (var i = 0; i < countB; ++i)
             {
                 var b = _bombs[i];
-                aoesB[i] = new(_shapeBomb, b.Position, b.Rotation, _bombsActivation);
+                aoesB[previews + i] = new(_shapeBomb, b.Position, b.Rotation, _bombsActivation, previews > 0 ? Colors.Danger : default);
             }
             return aoesB.AsSpan(0, aoesBLen);
         }
@@ -130,6 +138,16 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
     {
         if (spell.Action.ID == (uint)AID.CrimsonCyclone)
             _cycloneAOEs.RemoveAll(aoe => aoe.ActorID == caster.InstanceID);
+        else if (!spell.EventHappened && spell.Action.ID == (uint)AID.TimeBomb && caster == Module.PrimaryActor)
+            _bombsActivation = default;
+        else if (!spell.EventHappened && spell.Action.ID == (uint)AID.StartTime)
+            _eruptionStart = default;
+    }
+
+    public override void Update()
+    {
+        if (_bombsActivation != default && WorldState.CurrentTime > _bombsActivation.AddSeconds(1d))
+            _bombsActivation = default;
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -184,7 +202,29 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
 
 sealed class Eruption(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Eruption, 8f);
 sealed class FireTankbuster(BossModule module) : Components.SingleTargetCast(module, (uint)AID.FireTankbuster);
-sealed class FireRaidwide(BossModule module) : Components.RaidwideCast(module, (uint)AID.FireRaidwide);
+sealed class FireRaidwide(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.FireRaidwide, (uint)AID.FireRaidwideAOE, 0.68d)
+{
+    // The visual finishes before the two helper packets for one raidwide.
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == ActionVisual)
+            Activation = WorldState.FutureTime(Delay);
+        else if (Activation != default)
+            base.OnEventCast(caster, spell);
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == ActionVisual && !spell.EventHappened)
+            Activation = default;
+    }
+
+    public override void Update()
+    {
+        if (Activation != default && WorldState.CurrentTime > Activation.AddSeconds(0.6d))
+            Activation = default;
+    }
+}
 
 sealed class CE52TimeToBurnStates : StateMachineBuilder
 {

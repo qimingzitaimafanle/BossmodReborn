@@ -9,13 +9,17 @@ public enum OID : uint
 public enum AID : uint
 {
     Lifeless = 25055,
-    DarkHoly = 25056
+    DarkHoly = 25056,
+    MagitekLaser = 24417
 }
 
 // The puppeteer's three short elemental spells hit single targets. Both
-// avoidable mechanics come from the summoned archaeodemons, often in parallel.
+// summoned attacks come from the archaeodemons, often in parallel.
 sealed class Lifeless(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Lifeless, new AOEShapeCone(30f, 45f.Degrees()));
 sealed class DarkHoly(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DarkHoly, 8f);
+
+// A nearby patrol can fire through the skirmish even though it has no FATE ID.
+sealed class MagitekLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekLaser, new AOEShapeRect(38f, 3f));
 
 sealed class GilbrisbertStates : StateMachineBuilder
 {
@@ -23,7 +27,8 @@ sealed class GilbrisbertStates : StateMachineBuilder
     {
         TrivialPhase()
             .ActivateOnEnter<Lifeless>()
-            .ActivateOnEnter<DarkHoly>();
+            .ActivateOnEnter<DarkHoly>()
+            .ActivateOnEnter<MagitekLaser>();
     }
 }
 

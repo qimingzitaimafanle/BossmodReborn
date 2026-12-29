@@ -12,6 +12,7 @@ public enum AID : uint
     FlameStream = 24726,
     Fireball = 24727,
     DiffractiveLaser = 24422,
+    MagitekNapalm = 24424,
     GrandSword = 24425
 }
 
@@ -21,6 +22,7 @@ sealed class Meteor(BossModule module) : Components.RaidwideCast(module, (uint)A
 sealed class FlameStream(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FlameStream, 6f);
 sealed class Fireball(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Fireball, new AOEShapeRect(45f, 8f));
 sealed class DiffractiveLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DiffractiveLaser, 5f);
+sealed class MagitekNapalm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekNapalm, 8f);
 sealed class GrandSword(BossModule module) : Components.SimpleAOEs(module, (uint)AID.GrandSword, new AOEShapeCone(12f, 60f.Degrees()));
 
 sealed class ThubanStates : StateMachineBuilder
@@ -33,6 +35,7 @@ sealed class ThubanStates : StateMachineBuilder
             .ActivateOnEnter<FlameStream>()
             .ActivateOnEnter<Fireball>()
             .ActivateOnEnter<DiffractiveLaser>()
+            .ActivateOnEnter<MagitekNapalm>()
             .ActivateOnEnter<GrandSword>();
     }
 }

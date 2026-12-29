@@ -27,7 +27,7 @@ sealed class GrandSword(BossModule module) : Components.SimpleAOEs(module, (uint
 
 sealed class ThubanStates : StateMachineBuilder
 {
-    public ThubanStates(BossModule module) : base(module)
+    public ThubanStates(Thuban module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<Swing>()
@@ -36,23 +36,30 @@ sealed class ThubanStates : StateMachineBuilder
             .ActivateOnEnter<Fireball>()
             .ActivateOnEnter<DiffractiveLaser>()
             .ActivateOnEnter<MagitekNapalm>()
-            .ActivateOnEnter<GrandSword>();
+            .ActivateOnEnter<GrandSword>()
+            .ActivateOnEnter<DeltaGabriel.MagitekLaser>()
+            .Raw.Update = () => module.PrimaryActor.IsDestroyed || module.PrimaryActor.IsDead && !module.InFate;
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 778u, NameID = 1726u)]
 public sealed class Thuban(WorldState ws, Actor primary) : OpenWorldFate(ws, primary)
 {
-    protected override bool CheckPull() => PrimaryActor.FateID == 1726 && PrimaryActor.IsTargetable && PrimaryActor.InCombat
+    protected override bool CheckPull() => PrimaryActor.FateID == 1726 && !PrimaryActor.IsDeadOrDestroyed && PrimaryActor.IsTargetable && PrimaryActor.InCombat
         && Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) == true;
 
-    public override bool CheckReset() => !PrimaryActor.InCombat || !PrimaryActor.IsTargetable || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true;
+    // Patrolling enemies can finish casts in the last seconds between Thuban's
+    // death and the client leaving the FATE. Keep their AOEs until that handoff.
+    internal bool InFate => WorldState.Client.ActiveFate.ID == 1726;
+
+    public override bool CheckReset() => (!PrimaryActor.IsDead || !InFate) && (!PrimaryActor.InCombat || !PrimaryActor.IsTargetable)
+        || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true;
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.CalculateModuleAIHints(slot, actor, assignment, hints);
         foreach (var enemy in hints.PotentialTargets)
-            if (enemy.Actor == PrimaryActor)
+            if (enemy.Actor == PrimaryActor && !PrimaryActor.IsDeadOrDestroyed)
                 enemy.Priority = 1;
     }
 }

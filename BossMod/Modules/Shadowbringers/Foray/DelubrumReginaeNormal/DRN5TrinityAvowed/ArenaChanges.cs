@@ -23,6 +23,14 @@ sealed class ArenaChanges(BossModule module) : Components.GenericAOEs(module)
         }
     }
 
+    public override void Update()
+    {
+        if (_aoe.Length > 0 && WorldState.CurrentTime > _aoe[0].Activation.AddSeconds(1d))
+        {
+            _aoe = [];
+        }
+    }
+
     public override void OnMapEffect(byte index, uint state)
     {
         if (state == 0x00020001u)

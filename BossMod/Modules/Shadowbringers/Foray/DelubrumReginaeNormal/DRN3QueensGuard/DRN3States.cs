@@ -14,6 +14,10 @@ sealed class DRN3QueensGuardStates : StateMachineBuilder
             .ActivateOnEnter<CoatOfArms>()
             .ActivateOnEnter<AboveBoard>()
             .ActivateOnEnter<TurretsTour>()
-            .ActivateOnEnter<PawnOff>();
+            .ActivateOnEnter<PawnOff>()
+            .Raw.Update = () => (module.PrimaryActor.IsDeadOrDestroyed || module.PrimaryActor.HPMP.CurHP == 0)
+                && !Alive(OID.QueensWarrior) && !Alive(OID.QueensSoldier) && !Alive(OID.QueensGunner) && !Alive(OID.AetherialWard);
+
+        bool Alive(OID oid) => module.Enemies((uint)oid).Exists(a => !a.IsDeadOrDestroyed && a.HPMP.CurHP != 0 && (a.InCombat || a.IsTargetable));
     }
 }

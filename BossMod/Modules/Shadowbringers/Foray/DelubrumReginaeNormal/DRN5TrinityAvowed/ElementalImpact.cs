@@ -11,7 +11,16 @@ sealed class ElementalImpact(BossModule module) : Components.GenericAOEs(module)
     {
         if (spell.Action.ID is (uint)AID.ElementalImpactVisual1 or (uint)AID.ElementalImpactVisual2)
         {
-            _aoes.Add(new(circle, spell.LocXZ, default, Module.CastFinishAt(spell, 0.3d)));
+            var pos = spell.LocXZ;
+            _aoes.Add(new(circle, pos, default, Module.CastFinishAt(spell, 0.3d), actorID: caster.InstanceID, shapeDistance: circle.Distance(pos, default)));
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (!spell.EventHappened && spell.Action.ID is (uint)AID.ElementalImpactVisual1 or (uint)AID.ElementalImpactVisual2)
+        {
+            _aoes.RemoveAll(a => a.ActorID == caster.InstanceID && a.Activation > WorldState.FutureTime(0.6d));
         }
     }
 
@@ -19,161 +28,119 @@ sealed class ElementalImpact(BossModule module) : Components.GenericAOEs(module)
     {
         if (spell.Action.ID is (uint)AID.ElementalImpact1 or (uint)AID.ElementalImpact2 or (uint)AID.ElementalImpact3 or (uint)AID.ElementalImpact4)
         {
-            _aoes.Clear();
+            // A separate helper, at the same location, resolves each proximity hit.
+            _aoes.RemoveAll(a => a.Origin.AlmostEqual(caster.Position, 1f));
+        }
+    }
+
+    public override void Update()
+    {
+        for (var i = _aoes.Count - 1; i >= 0; --i)
+        {
+            if (WorldState.CurrentTime > _aoes[i].Activation.AddSeconds(0.8d))
+            {
+                _aoes.RemoveAt(i);
+            }
         }
     }
 }
 
 sealed class ElementalImpactTemperature(BossModule module) : Components.GenericAOEs(module)
 {
-    private readonly List<AOEInstance>[] _aoes = new List<AOEInstance>[PartyState.MaxAllianceSize];
-    private readonly AOEShapeCircle circle = new(22f), circleInv = new(22f, true);
+    private static readonly AOEShapeCircle circle = new(22f);
     private readonly PlayerTemperatures _temps = module.FindComponent<PlayerTemperatures>()!;
-    private readonly List<AOEInstance>?[] aoePerTemp = new List<AOEInstance>?[5];
+    private readonly Dictionary<ulong, (Temperature Required, WPos Position, DateTime At)> _orbs = [];
+    private readonly AOEInstance[]?[] _cache = new AOEInstance[]?[5];
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => slot is < 0 or > 23 ? [] : CollectionsMarshal.AsSpan(_aoes[slot]);
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+    {
+        if (_orbs.Count == 0 || (uint)slot >= PartyState.MaxAllianceSize)
+        {
+            return [];
+        }
+        var temp = _temps[slot];
+        return _cache[(int)temp] ??= Build(temp);
+    }
+
+    private AOEInstance[] Build(Temperature temp)
+    {
+        var matching = new List<Polygon>(2);
+        var other = new List<Polygon>(4);
+        var at = DateTime.MaxValue;
+        foreach (var orb in _orbs.Values)
+        {
+            (orb.Required == temp ? matching : other).Add(new(orb.Position, 22f, 64));
+            if (orb.At < at)
+            {
+                at = orb.At;
+            }
+        }
+
+        // Require exactly one matching blast, excluding overlap with every other
+        // element. Never invert an empty polygon or force several disjoint circles.
+        if (_orbs.Count == 4 && matching.Count is 1 or 2)
+        {
+            var center = Arena.Center;
+            var shape = new AOEShapeCustom(center, [matching[0]], other, matching.Count == 2 ? [matching[1]] : null,
+                OperandType.Xor, invertForbiddenZone: true);
+            if (shape.Polygon.Parts.Count > 0)
+            {
+                return [new(shape, center, default, at, Colors.SafeFromAOE, shapeDistance: shape.Distance(center, default))];
+            }
+        }
+
+        var aoes = new AOEInstance[_orbs.Count];
+        var i = 0;
+        foreach (var (id, orb) in _orbs)
+        {
+            var match = orb.Required == temp;
+            aoes[i++] = new(circle, orb.Position, default, orb.At, match ? Colors.SafeFromAOE : default, !match, id, circle.Distance(orb.Position, default));
+        }
+        return aoes;
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        var temp = spell.Action.ID switch
+        var required = spell.Action.ID switch
         {
-            (uint)AID.ChillBlast => 1u,
-            (uint)AID.HeatedBlast => 3u,
-            (uint)AID.FreezingBlast => 2u,
-            (uint)AID.SearingBlast => 4u,
-            _ => default
+            (uint)AID.ChillBlast => Temperature.Hot1,
+            (uint)AID.HeatedBlast => Temperature.Cold1,
+            (uint)AID.FreezingBlast => Temperature.Hot2,
+            (uint)AID.SearingBlast => Temperature.Cold2,
+            _ => Temperature.None
         };
-        if (temp != default)
+        if (required != Temperature.None)
         {
-            var safecolor = Colors.SafeFromAOE;
-            var temps = _temps.Temperatures;
-            var center = Arena.Center;
-            for (var i = 0; i < 24; ++i)
-            {
-                var playertemp = temps[i];
-                if (aoePerTemp[playertemp] != null)
-                {
-                    _aoes[i] = aoePerTemp[playertemp]!;
-                    continue;
-                }
-                uint color = default;
-                var shape = circle;
-                if (playertemp != default && playertemp == temp)
-                {
-                    color = safecolor;
-                    shape = circleInv;
-                }
-                if (_aoes[i] == null)
-                {
-                    _aoes[i] = [with(4)];
-                }
-
-                var loc = spell.LocXZ;
-                _aoes[i].Add(new(shape, loc, default, Module.CastFinishAt(spell), color, shapeDistance: shape.Distance(loc, default)));
-
-                if (_aoes[i].Count != 4)
-                {
-                    continue;
-                }
-                if (playertemp == default)
-                {
-                    aoePerTemp[playertemp] = _aoes[i];
-                }
-
-                if (playertemp != default)
-                {
-                    if (aoePerTemp[playertemp] == null)
-                    {
-                        var aoes = CollectionsMarshal.AsSpan(_aoes[i]);
-
-                        var safeShapes = new List<Polygon>(2);
-                        var dangerShapes = new List<Polygon>(3);
-
-                        for (var j = 0; j < 4; ++j)
-                        {
-                            ref var aoe = ref aoes[j];
-                            var circle = new Polygon(aoe.Origin, 22f, 64);
-                            if (aoe.Color == safecolor)
-                            {
-                                safeShapes.Add(circle);
-                            }
-                            else
-                            {
-                                dangerShapes.Add(circle);
-                            }
-                        }
-                        if (safeShapes.Count == 2)
-                        {
-                            var poly1 = PolygonClipper.GetCombinedPolygon(center, [safeShapes[0]], shapes2: [safeShapes[1]], operandType: OperandType.Xor);
-                            var poly2 = PolygonClipper.GetCombinedPolygon(center, dangerShapes);
-                            AOEShapeCustom shaped = new(center, [], invertForbiddenZone: true, skipPolygonInit: true);
-                            var clipper = new PolygonClipper();
-                            var combinedShapes = clipper.Difference(new PolygonClipper.Operand(poly1), new PolygonClipper.Operand(poly2));
-                            shaped.ReplacePolygon(combinedShapes, center);
-                            AddAOE(shaped);
-                        }
-                        else
-                        {
-                            AddAOE(new AOEShapeCustom(center, safeShapes, dangerShapes, invertForbiddenZone: true));
-                        }
-                    }
-                    _aoes[i] = aoePerTemp[playertemp]!;
-
-                    void AddAOE(AOEShapeCustom shape)
-                    {
-                        aoePerTemp[playertemp] = [new(shape, center, default, Module.CastFinishAt(spell), safecolor, shapeDistance: shape.InvertedDistance(center, default))];
-                    }
-                }
-            }
+            _orbs[caster.InstanceID] = (required, spell.LocXZ, Module.CastFinishAt(spell));
+            Array.Clear(_cache);
         }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        switch (spell.Action.ID)
+        if (_orbs.Remove(caster.InstanceID))
         {
-            case (uint)AID.ChillBlast:
-            case (uint)AID.HeatedBlast:
-            case (uint)AID.FreezingBlast:
-            case (uint)AID.SearingBlast:
-                Array.Clear(_aoes);
-                Array.Clear(aoePerTemp);
-                break;
+            Array.Clear(_cache);
         }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        var aoes = ActiveAOEs(slot, actor);
-        var len = aoes.Length;
-        if (len == 0)
+        foreach (ref readonly var aoe in ActiveAOEs(slot, actor))
         {
-            return;
-        }
-
-        var isInsideDanger = false;
-        var isinsideCorrect = false;
-        for (var i = 0; i < len; ++i)
-        {
-            ref readonly var aoe = ref aoes[i];
-            if (aoe.Check(actor.Position))
+            if (!aoe.Risky)
             {
-                if (aoe.Color == Colors.SafeFromAOE)
-                {
-                    isinsideCorrect = true;
-                }
-                else
-                {
-                    isInsideDanger = true;
-                }
+                continue;
+            }
+            if (aoe.Color == Colors.SafeFromAOE)
+            {
+                hints.Add("Get hit by correct AOE!", !aoe.Check(actor.Position));
+            }
+            else if (aoe.Check(actor.Position))
+            {
+                hints.Add(WarningText);
+                return;
             }
         }
-
-        if (isInsideDanger)
-        {
-            hints.Add(WarningText);
-        }
-
-        hints.Add("Get hit by correct AOE!", !isinsideCorrect);
     }
 }

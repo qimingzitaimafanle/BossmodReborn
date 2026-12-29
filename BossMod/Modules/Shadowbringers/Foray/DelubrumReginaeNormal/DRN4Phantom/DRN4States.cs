@@ -7,9 +7,10 @@ sealed class DRN4PhantomStates : StateMachineBuilder
         TrivialPhase()
             .ActivateOnEnter<ArenaChange>()
             .ActivateOnEnter<MaledictionOfAgony>()
+            .ActivateOnEnter<MiasmaMarkers>()
             .ActivateOnEnter<SwirlingMiasma>()
+            .ActivateOnEnter<CreepingMiasma>()
             .ActivateOnEnter<UndyingHatred>()
-            .ActivateOnEnter<VileWave>()
-            .ActivateOnEnter<CreepingMiasma>();
+            .ActivateOnEnter<VileWave>();
     }
 }

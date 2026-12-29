@@ -2,50 +2,56 @@ namespace BossMod.Shadowbringers.Foray.DelubrumReginae.DRN4Phantom;
 
 sealed class UndyingHatred(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.UndyingHatred, 30f, true, kind: Kind.DirForward)
 {
-    private readonly SwirlingMiasma _aoe = module.FindComponent<SwirlingMiasma>()!;
+    private readonly SwirlingMiasma _rings = module.FindComponent<SwirlingMiasma>()!;
+    private readonly CreepingMiasma _lanes = module.FindComponent<CreepingMiasma>()!;
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        if (Casters.Count == 0)
+        if (Casters.Count == 0 || Arena.Bounds is not ABRect bounds)
         {
             return;
         }
 
-        var count = _aoe.Lines.Count;
-        var center = Arena.Center;
-        ref readonly var c = ref Casters.Ref(0);
-        var act = c.Activation;
-        if (count == 0)
+        // Translate the landing area back along the actual knockback vector.
+        ref readonly var source = ref Casters.Ref(0);
+        var offset = source.Direction.ToDirection() * source.Distance;
+        var at = source.Activation;
+        hints.AddForbiddenZone(new SDInvertedRect(Arena.Center - offset, bounds.Orientation, bounds.HalfHeight, bounds.HalfHeight, bounds.HalfWidth), at);
+        AvoidLandingIn(_rings);
+        AvoidLandingIn(_lanes);
+
+        void AvoidLandingIn(Components.GenericAOEs component)
         {
-            var dir = c.Direction.ToDirection();
-            hints.AddForbiddenZone(new SDRect(center + 24f * dir, center - 16f * dir, 24f), act);
-        }
-        else
-        {
-            var forbidden = new ShapeDistance[count];
-            var direction = new WDir(default, 1f);
-            for (var i = 0; i < count; ++i)
+            foreach (ref readonly var aoe in component.ActiveAOEs(slot, actor))
             {
-                var line = _aoe.Lines[i];
-                var dir = line.Advance * 6.66f;
-                forbidden[i] = new SDInvertedRect(line.Next + dir, direction, 1f, 1f, 1f);
+                if (AtLanding(aoe.Activation, at))
+                {
+                    hints.AddForbiddenZone(aoe.Shape.Distance(aoe.Origin - offset, aoe.Rotation), at);
+                }
             }
-            hints.AddForbiddenZone(new SDIntersection(forbidden), act);
         }
     }
 
     public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
     {
-        var aoes = _aoe.ActiveAOEs(slot, actor);
-        var len = aoes.Length;
-        for (var i = 0; i < len; ++i)
+        if (!Arena.InBounds(pos))
         {
-            ref readonly var aoe = ref aoes[i];
-            if (aoe.Color == Colors.Danger && aoe.Check(pos))
-            {
-                return true;
-            }
+            return true;
         }
-        return !Arena.InBounds(pos);
+        return Casters.Count != 0 && (Unsafe(_rings) || Unsafe(_lanes));
+
+        bool Unsafe(Components.GenericAOEs component)
+        {
+            foreach (ref readonly var aoe in component.ActiveAOEs(slot, actor))
+            {
+                if (AtLanding(aoe.Activation, Casters.Ref(0).Activation) && aoe.Check(pos))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
+
+    private static bool AtLanding(DateTime hit, DateTime knockback) => (hit - knockback).TotalSeconds is >= -0.1d and <= 1.5d;
 }

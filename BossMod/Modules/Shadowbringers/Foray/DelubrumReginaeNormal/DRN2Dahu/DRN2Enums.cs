@@ -26,7 +26,7 @@ public enum AID : uint
 
     Firebreathe = 22373, // Boss->self, 5.0s cast, range 60 90-degree cone
     FirebreatheRotationVisual = 22361, // Boss->self, 5.0s cast, single-target, visual (rotating cone)
-    FirebreatheRotation = 22362, // Boss->self, 0.5s cast, range 60 90-degree cone
+    FirebreatheRotation = 22362, // Boss->self, 0.3s cast, range 60 90-degree cone
 
     HeatBreath = 22374, // Boss->self/players, 4.0s cast, range 10 90-degree cone, tankbuster
     TailSwing = 22367, // Boss->self, 4.0s cast, range 10 circle

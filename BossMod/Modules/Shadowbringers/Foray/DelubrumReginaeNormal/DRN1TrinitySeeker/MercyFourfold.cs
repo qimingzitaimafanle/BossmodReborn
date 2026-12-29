@@ -1,46 +1,36 @@
-﻿namespace BossMod.Shadowbringers.Foray.DelubrumReginae.DRN1TrinitySeeker;
+namespace BossMod.Shadowbringers.Foray.DelubrumReginae.DRN1TrinitySeeker;
 
 sealed class MercyFourfold(BossModule module) : Components.GenericAOEs(module)
 {
     private readonly List<AOEInstance> _aoes = [with(4)];
-    private readonly AOEShapeCone cone = new(50f, 90f.Degrees());
+    private static readonly AOEShapeCone cone = new(50f, 90f.Degrees());
+    private const double Interval = 1.9d;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
-    {
-        var count = _aoes.Count;
-        if (count == 0)
-        {
-            return [];
-        }
-        var max = count > 2 ? 2 : count;
-        return CollectionsMarshal.AsSpan(_aoes)[..max];
-    }
+        => CollectionsMarshal.AsSpan(_aoes)[..Math.Min(2, _aoes.Count)];
 
-    private void UpdateAOEs()
+    private void Refresh(DateTime first)
     {
+        // The four telegraphs are ~3.2s apart, but the actual cuts are only ~1.9s apart.
+        // Keep a single clock for the sequence, then resync to each helper cast.
         var aoes = CollectionsMarshal.AsSpan(_aoes);
-        var len = aoes.Length;
-        ref var aoe0 = ref aoes[0];
-        aoe0.Risky = true;
-        if (len > 1)
+        for (var i = 0; i < aoes.Length; ++i)
         {
-            aoe0.Color = Colors.Danger;
-            ref var aoe1 = ref aoes[1];
-            if (aoes[0].Rotation.AlmostEqual(aoe1.Rotation + 180f.Degrees(), Angle.DegToRad))
-            {
-                aoe1.Risky = false;
-            }
+            ref var aoe = ref aoes[i];
+            aoe.Activation = first.AddSeconds(i * Interval);
+            aoe.Color = i == 0 && aoes.Length > 1 ? Colors.Danger : default;
+            aoe.Risky = i == 0 || !aoes[0].Rotation.AlmostEqual(aoe.Rotation + 180f.Degrees(), Angle.DegToRad);
         }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
-        if (status.ID != (uint)SID.Mercy)
+        if (actor != Module.PrimaryActor || status.ID != (uint)SID.Mercy || _aoes.Count >= 4)
         {
             return;
         }
 
-        var dirOffset = status.Extra switch
+        var offset = status.Extra switch
         {
             0xF7 => -45f.Degrees(),
             0xF8 => -135f.Degrees(),
@@ -48,29 +38,69 @@ sealed class MercyFourfold(BossModule module) : Components.GenericAOEs(module)
             0xFA => 135f.Degrees(),
             _ => default
         };
-        if (dirOffset == default)
+        if (offset == default)
         {
             return;
         }
         var pos = actor.Position.Quantized();
-        var rot = (Module.PrimaryActor.CastInfo?.Rotation ?? actor.Rotation) + dirOffset;
-        var count = _aoes.Count;
-        _aoes.Add(new(cone, pos, rot, WorldState.FutureTime(13.4d + 1.7d * count), shapeDistance: cone.Distance(pos, rot)));
-        if (count >= 1)
+        var rot = (actor.CastInfo?.Rotation ?? actor.Rotation) + offset;
+        if (_aoes.Count > 0 && _aoes[^1].Rotation.AlmostEqual(rot, Angle.DegToRad))
         {
-            UpdateAOEs();
+            return;
+        }
+        var first = _aoes.Count == 0 ? WorldState.FutureTime(15d) : _aoes[0].Activation;
+        _aoes.Add(new(cone, pos, rot, shapeDistance: cone.Distance(pos, rot)));
+        Refresh(first);
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.MercyFourfold)
+        {
+            Refresh(Module.CastFinishAt(spell, 0.2d));
+        }
+        else if (spell.Action.ID == (uint)AID.MercyFourfoldAOE)
+        {
+            var rot = spell.Rotation;
+            var pos = spell.LocXZ;
+            // The cast is authoritative even on a late join or a missing direction status.
+            var next = _aoes.FindIndex(a => a.Rotation.AlmostEqual(rot, 0.1f));
+            if (next >= 0)
+            {
+                _aoes.RemoveRange(0, next + 1);
+            }
+            _aoes.Insert(0, new(cone, pos, rot, actorID: caster.InstanceID, shapeDistance: cone.Distance(pos, rot)));
+            Refresh(Module.CastFinishAt(spell));
         }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        var count = _aoes.Count;
-        if (count > 0 && spell.Action.ID == (uint)AID.MercyFourfoldAOE)
+        if (spell.Action.ID == (uint)AID.MercyFourfoldAOE && _aoes.Count > 0)
         {
             _aoes.RemoveAt(0);
-            if (count > 1)
+            Refresh(WorldState.FutureTime(Interval));
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (!spell.EventHappened && spell.Action.ID == (uint)AID.MercyFourfoldAOE && _aoes.Count > 0
+            && _aoes[0].ActorID == caster.InstanceID && _aoes[0].Activation > WorldState.FutureTime(0.25d))
+        {
+            _aoes.RemoveAt(0);
+            Refresh(WorldState.FutureTime(Interval));
+        }
+    }
+
+    public override void Update()
+    {
+        if (_aoes.Count > 0 && WorldState.CurrentTime > _aoes[0].Activation.AddSeconds(0.6d))
+        {
+            _aoes.RemoveAt(0);
+            if (_aoes.Count > 0)
             {
-                UpdateAOEs();
+                Refresh(_aoes[0].Activation);
             }
         }
     }

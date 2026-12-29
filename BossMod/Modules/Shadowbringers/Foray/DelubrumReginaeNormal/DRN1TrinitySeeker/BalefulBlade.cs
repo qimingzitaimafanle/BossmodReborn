@@ -45,6 +45,23 @@ sealed class BalefulBlade(BossModule module) : Components.GenericAOEs(module)
         }
     }
 
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID is (uint)AID.BalefulBladeVisual1 or (uint)AID.BalefulBladeVisual2
+            && _aoe.Length != 0 && WorldState.FutureTime(0.4d) < _aoe[0].Activation)
+        {
+            _aoe = [];
+        }
+    }
+
+    public override void Update()
+    {
+        if (_aoe.Length != 0 && WorldState.CurrentTime > _aoe[0].Activation.AddSeconds(0.5d))
+        {
+            _aoe = [];
+        }
+    }
+
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.BalefulBlade1 or (uint)AID.BalefulBlade2)

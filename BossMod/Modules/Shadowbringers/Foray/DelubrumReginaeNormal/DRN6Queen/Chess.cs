@@ -1,230 +1,168 @@
-﻿namespace BossMod.Shadowbringers.Foray.DelubrumReginae.DRN6Queen;
+namespace BossMod.Shadowbringers.Foray.DelubrumReginae.DRN6Queen;
 
 sealed class Chess(BossModule module) : Components.GenericAOEs(module)
 {
-    public readonly List<AOEInstance>[] AOEs = new List<AOEInstance>[PartyState.MaxAllianceSize];
-    private readonly int[] distancesPending = new int[PartyState.MaxAllianceSize];
-    private readonly AOEShapeRect square = new(5f, 5f, 5f);
-    private DateTime _activation;
-    private readonly List<WPos> excludeCrosses = [with(2)];
-
-    private readonly List<AOEInstance> _aoesBuffer = [];
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+    private sealed class Edict(ulong actorID, uint status, bool locked, int distance, DateTime activation, (int X, int Z) origin)
     {
-        if (slot is < 0 or > 23)
-        {
-            return [];
-        }
-        var aoesSlot = AOEs[slot];
-        if (aoesSlot != default && aoesSlot.Count != 0)
-        {
-            return CollectionsMarshal.AsSpan(aoesSlot);
-        }
-        var dist = distancesPending[slot];
-        if (dist == default)
-        {
-            return [];
-        }
-        var tiles = GetSquaresAtManhattanDistance(actor.Position, dist, excludeCrosses);
-        var count = tiles.Count;
-        var aoes = _aoesBuffer;
-        aoes.Clear();
-        var color = Colors.SafeFromAOE;
-        for (var i = 0; i < count; ++i)
-        {
-            aoes.Add(new(square, tiles[i], default, _activation, color, false));
-        }
-        return CollectionsMarshal.AsSpan(aoes);
+        public readonly ulong ActorID = actorID;
+        public readonly uint Status = status;
+        public readonly bool Locked = locked;
+        public readonly int Distance = distance;
+        public readonly DateTime Activation = activation;
+        public (int X, int Z) Origin = origin;
+        public int Revision = -1;
+        public readonly List<AOEInstance> Tiles = [];
+        public ShapeDistance? Forbidden;
     }
 
-    public static List<WPos> GetSquaresAtManhattanDistance(WPos position, int distance, List<WPos> excluded)
+    private readonly MeansEnds _guards = module.FindComponent<MeansEnds>()!;
+    private readonly Edict?[] _edicts = new Edict?[PartyState.MaxAllianceSize];
+    private static readonly AOEShapeRect tile = new(5f, 5f, 5f, invertForbiddenZone: true);
+
+    public bool Locked(int slot) => (uint)slot < _edicts.Length && _edicts[slot] is { Locked: true };
+
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
-        var positions = new List<WPos>();
-        var centerX = -272f;
-        var centerZ = -415f;
-
-        // Align to nearest square center index
-        var originI = (int)Math.Round((position.X - centerX) / 10f);
-        var originJ = (int)Math.Round((position.Z - centerZ) / 10f);
-        var originExcludeI1 = -9f;
-        var originExcludeJ1 = -9f;
-        var originExcludeI2 = -9f;
-        var originExcludeJ2 = -9f;
-        if (excluded.Count == 2)
+        if ((uint)slot >= _edicts.Length || _edicts[slot] is not { } edict || edict.ActorID != actor.InstanceID)
         {
-            var exclude0 = excluded[0];
-            originExcludeI1 = (int)Math.Round((exclude0.X - centerX) / 10f);
-            originExcludeJ1 = (int)Math.Round((exclude0.Z - centerZ) / 10f);
-            var exclude1 = excluded[1];
-            originExcludeI2 = (int)Math.Round((exclude1.X - centerX) / 10f);
-            originExcludeJ2 = (int)Math.Round((exclude1.Z - centerZ) / 10f);
+            return [];
         }
-
-        for (var dx = -5; dx <= 5; ++dx)
+        var origin = edict.Locked ? edict.Origin : Cell(actor.Position);
+        if (edict.Origin != origin || edict.Revision != _guards.Revision)
         {
-            for (var dy = -5; dy <= 5; ++dy)
+            edict.Origin = origin;
+            edict.Revision = _guards.Revision;
+            edict.Tiles.Clear();
+            edict.Forbidden = null;
+            for (var x = -2; x <= 2; ++x)
             {
-                if (Math.Abs(dx) + Math.Abs(dy) != distance)
+                for (var z = -2; z <= 2; ++z)
                 {
-                    continue;
-                }
-                var i = originI + dx;
-                var j = originJ + dy;
-                if (Math.Abs(i) > 2 || Math.Abs(j) > 2)
-                {
-                    continue; // 5x5 grid = -2 to +2
-                }
-
-                if (i != originExcludeI1 && i != originExcludeI2 && j != originExcludeJ1 && j != originExcludeJ2)
-                {
-                    positions.Add(new(centerX + i * 10f, centerZ + j * 10f));
+                    if (Math.Abs(x - origin.X) + Math.Abs(z - origin.Z) != edict.Distance)
+                    {
+                        continue;
+                    }
+                    var pos = Arena.Center + new WDir(x * 10f, z * 10f);
+                    if (!InCross(pos))
+                    {
+                        edict.Tiles.Add(new(tile, pos, default, edict.Activation, Colors.SafeFromAOE, edict.Locked));
+                    }
                 }
             }
+            if (edict.Locked && edict.Tiles.Count > 0)
+            {
+                var outside = new ShapeDistance[edict.Tiles.Count];
+                for (var i = 0; i < outside.Length; ++i)
+                {
+                    outside[i] = tile.Distance(edict.Tiles[i].Origin, default);
+                }
+                edict.Forbidden = new SDIntersection(outside);
+            }
         }
-        return positions;
+        return CollectionsMarshal.AsSpan(edict.Tiles);
+    }
+
+    private bool InCross(WPos pos)
+    {
+        foreach (ref readonly var cross in _guards.Crosses)
+        {
+            if (cross.Check(pos))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private (int X, int Z) Cell(WPos pos)
+    {
+        var offset = pos - Arena.Center;
+        return ((int)MathF.Round(offset.X / 10f), (int)MathF.Round(offset.Z / 10f));
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         var id = status.ID;
-        if (id == (uint)SID.MovementIndicator && excludeCrosses.Count != 2)
+        var locked = id is >= (uint)SID.YourMove2Squares and <= (uint)SID.YourMove4Squares;
+        if (!locked && id is not (>= (uint)SID.MovementEdict2 and <= (uint)SID.MovementEdict4))
         {
-            var distance = status.Extra switch
-            {
-                0xE2 => 1,
-                0xE3 => 2,
-                0xE4 => 3,
-                _ => 0
-            };
-            if (distance != 0)
-            {
-                excludeCrosses.Add(actor.Position + distance * 10f * actor.Rotation.ToDirection());
-            }
+            return;
         }
-        else if (id is >= (uint)SID.MovementEdict2 and <= (uint)SID.MovementEdict4)
+        var slot = Raid.FindSlot(actor.InstanceID);
+        if ((uint)slot >= _edicts.Length)
         {
-            if (Raid.FindSlot(actor.InstanceID) is var slot && slot is < 0 or > 23)
-            {
-                return;
-            }
-            distancesPending[slot] = id switch
-            {
-                (uint)SID.MovementEdict2 => 2,
-                (uint)SID.MovementEdict3 => 3,
-                (uint)SID.MovementEdict4 => 4,
-                _ => default
-            };
-            _activation = WorldState.FutureTime(22d);
+            return;
         }
-        else if (id is >= (uint)SID.YourMove2Squares and <= (uint)SID.YourMove4Squares)
+        var prior = _edicts[slot];
+        if (prior?.ActorID == actor.InstanceID && prior.Locked && !locked)
         {
-            if (Raid.FindSlot(actor.InstanceID) is var slot && slot is < 0 or > 23)
-            {
-                return;
-            }
-
-            var distance = id switch
-            {
-                (uint)SID.YourMove2Squares => 2,
-                (uint)SID.YourMove3Squares => 3,
-                (uint)SID.YourMove4Squares => 4,
-                _ => default
-            };
-            var tiles = GetSquaresAtManhattanDistance(actor.Position, distance, excludeCrosses);
-            var count = tiles.Count;
-            var color = Colors.SafeFromAOE;
-            if (AOEs[slot] == null)
-            {
-                AOEs[slot] = [with(count)];
-            }
-
-            for (var i = 0; i < count; ++i)
-            {
-                AOEs[slot].Add(new(square, tiles[i], default, _activation, color));
-            }
+            return;
         }
+        var distance = 2 + (int)(id - (locked ? (uint)SID.YourMove2Squares : (uint)SID.MovementEdict2));
+        // A refresh of Your Move doesn't establish a new starting square.
+        var origin = prior?.ActorID == actor.InstanceID && prior.Locked ? prior.Origin : Cell(actor.Position);
+        var at = status.ExpireAt == DateTime.MaxValue || status.ExpireAt <= WorldState.CurrentTime
+            ? WorldState.FutureTime(locked ? 10d : 22d)
+            : locked ? status.ExpireAt : status.ExpireAt.AddSeconds(10d);
+        _edicts[slot] = new(actor.InstanceID, id, locked, distance, at, origin);
     }
 
     public override void OnStatusLose(Actor actor, ref ActorStatus status)
     {
-        var id = status.ID;
-        if (id is >= (uint)SID.MovementEdict2 and <= (uint)SID.MovementEdict4)
+        var slot = Raid.FindSlot(actor.InstanceID);
+        if ((uint)slot < _edicts.Length && _edicts[slot] is { } edict && edict.ActorID == actor.InstanceID && edict.Status == status.ID)
         {
-            if (Raid.FindSlot(actor.InstanceID) is var slot && slot is < 0 or > 23)
-            {
-                return;
-            }
-            distancesPending[slot] = default;
-        }
-        else if (id is >= (uint)SID.YourMove2Squares and <= (uint)SID.YourMove4Squares)
-        {
-            if (Raid.FindSlot(actor.InstanceID) is var slot && slot is < 0 or > 23)
-            {
-                return;
-            }
-            AOEs[slot].Clear();
+            _edicts[slot] = null;
         }
     }
 
-    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID is (uint)AID.EndsKnight or (uint)AID.EndsSoldier or (uint)AID.MeansGunner or (uint)AID.MeansWarrior)
+        if (spell.Action.ID is (uint)AID.QueensEdict or (uint)AID.QueensWill)
         {
-            excludeCrosses.Clear();
+            Array.Clear(_edicts);
+        }
+    }
+
+    public override void Update()
+    {
+        for (var i = 0; i < _edicts.Length; ++i)
+        {
+            if (_edicts[i] is { } edict && WorldState.CurrentTime >= edict.Activation)
+            {
+                _edicts[i] = null;
+            }
         }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (slot is < 0 or > 23)
+        var tiles = ActiveAOEs(slot, actor);
+        if (tiles.Length == 0)
         {
             return;
         }
-
-        if (distancesPending[slot] != default)
+        if (!Locked(slot))
         {
             hints.Add("Prepare for movement!", false);
             return;
         }
-        var aoes = ActiveAOEs(slot, actor);
-        var len = aoes.Length;
-        if (len == 0)
+        foreach (ref readonly var square in tiles)
         {
-            return;
-        }
-
-        var isInside = false;
-        for (var i = 0; i < len; ++i)
-        {
-            if (aoes[i].Check(actor.Position))
+            if (square.Check(actor.Position))
             {
-                isInside = true;
-                break;
+                hints.Add("Move to a safe tile!", false);
+                return;
             }
         }
-        hints.Add("Move to a safe tile!", !isInside);
+        hints.Add("Move to a safe tile!");
     }
 
-    private readonly List<ShapeDistance> _forbiddenBuffer = [];
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        var aoes = ActiveAOEs(slot, actor);
-        var len = aoes.Length;
-        if (len == 0)
+        if (Locked(slot) && ActiveAOEs(slot, actor).Length != 0 && _edicts[slot] is { Forbidden: { } zone } edict)
         {
-            return;
+            hints.AddForbiddenZone(zone, edict.Activation);
         }
-
-        var forbidden = _forbiddenBuffer;
-        forbidden.Clear();
-        for (var i = 0; i < len; ++i)
-        {
-            ref readonly var aoe = ref aoes[i];
-            if (aoe.Risky)
-            {
-                forbidden.Add(new SDInvertedRect(aoe.Origin, new WDir(default, 1f), 5f, 5f, 5f));
-            }
-        }
-        hints.AddForbiddenZone(new SDIntersection([.. forbidden]), aoes[0].Activation);
     }
 }

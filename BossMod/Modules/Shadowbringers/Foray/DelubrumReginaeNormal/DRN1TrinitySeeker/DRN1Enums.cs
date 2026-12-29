@@ -29,7 +29,7 @@ public enum AID : uint
     MercyFourfold4 = 23199, // Boss->self, no cast, single-target
     SeasonsOfMercy = 23210, // SeekerAvatar/Boss->self, 5.0s cast, single-target, visual (crisscross + gaze + big aoe)
     MercifulBreeze = 23211, // Helper->self, 2.5s cast, range 50 width 5 rect aoe (crisscross)
-    MercifulMoon = 23212, // AetherialOrb->self, no cast, range 50 circle gaze
+    MercifulMoon = 23212, // AetherialOrb->self, 4.0s cast, range 50 circle gaze
     MercifulBlooms = 23213, // Helper->self, 9.0s cast, range 4 circle aoe (real radius is 20 due to influence up)
     MercifulArc = 23223, // Boss->self, no cast, range 12 90-degree cone cleave
 
@@ -47,7 +47,7 @@ public enum AID : uint
 
     IronImpactMarker = 14588, // Helper->player, no cast, single-target
     IronImpactVisual = 23259, // Boss->self, 5.0s cast, single-target, line stack
-    IronImpact = 23221, // SeekerAvatar->self, 3.5s cast, range 50 width 8 rect
+    IronImpact = 23221, // Boss->self, no cast, range 50 width 8 rect
 
     IronSplitter = 23203, // Boss/SeekerAvatar->self, 5.0s cast, single-target, visual (tiles/sands)
     IronSplitterTile1 = 23204, // Helper->self, no cast, range 4 circle

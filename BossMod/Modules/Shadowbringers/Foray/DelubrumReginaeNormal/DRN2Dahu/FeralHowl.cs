@@ -6,23 +6,22 @@ sealed class FeralHowl(BossModule module) : Components.SimpleKnockbacks(module, 
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        var count = _aoe.Casters.Count;
-        if (count == 0)
+        if (Casters.Count == 0)
         {
             return;
         }
 
-        if (Casters.Count != 0)
+        ref readonly var source = ref Casters.Ref(0);
+        foreach (ref readonly var claw in CollectionsMarshal.AsSpan(_aoe.Casters))
         {
-            var aoes = CollectionsMarshal.AsSpan(_aoe.Casters);
-            var forbidden = new ShapeDistance[count];
-            var pos = Module.PrimaryActor.Position;
-            for (var i = 0; i < count; ++i)
+            var offset = claw.Origin - source.Origin;
+            var length = offset.Length();
+            // A circle containing the source has no tangent. The claw itself
+            // remains covered by HuntersClaw, even when the centers coincide.
+            if (length > 8f)
             {
-                var a = aoes[i].Origin;
-                forbidden[i] = new SDCone(pos, 100f, Module.PrimaryActor.AngleTo(a), Angle.Asin(8f / (a - pos).Length()));
+                hints.AddForbiddenZone(new SDCone(source.Origin, 100f, Angle.FromDirection(offset), Angle.Asin(8f / length)), source.Activation);
             }
-            hints.AddForbiddenZone(new SDUnion(forbidden), Casters.Ref(0).Activation);
         }
     }
 

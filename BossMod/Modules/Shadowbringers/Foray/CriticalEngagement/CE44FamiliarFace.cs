@@ -53,21 +53,7 @@ sealed class AncientQuake(BossModule module) : Components.RaidwideCastDelay(modu
     }
 }
 
-sealed class Roxxor(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.Roxxor, 6f)
-{
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        base.AddAIHints(slot, actor, assignment, hints);
-        // The generic spread logic skips avoidance with a solo party, but
-        // helpers can target any player participating in this engagement.
-        if (!EnableHints || Spreads.Count == 0 || Raid.WithSlot(includeDead: IncludeDeadTargets).Length >= 2)
-            return;
-
-        foreach (var spread in ActiveSpreads)
-            if (spread.Target != actor && !spread.Target.IsDeadOrDestroyed)
-                hints.AddForbiddenZone(new SDCircle(spread.Target.Position.Quantized(), spread.Radius + ExtraAISpreadThreshold), spread.Activation);
-    }
-}
+sealed class Roxxor(BossModule module) : ZadnorSpread(module, (uint)AID.Roxxor, 6f);
 
 // Each visual produces a single raidwide, split across two helper packets.
 sealed class TowerRaidwides(BossModule module) : Components.RaidwideCastsDelay(module,

@@ -133,7 +133,7 @@ class Earthbreaker(BossModule module) : Components.GenericAOEs(module)
 }
 
 class CrystalNeedle(BossModule module) : Components.SingleTargetCast(module, (uint)AID.CrystalNeedle);
-class Shardstrike(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.ShardstrikeAOE, 5f)
+class Shardstrike(BossModule module) : ZadnorSpread(module, (uint)AID.ShardstrikeAOE, 5f)
 {
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {

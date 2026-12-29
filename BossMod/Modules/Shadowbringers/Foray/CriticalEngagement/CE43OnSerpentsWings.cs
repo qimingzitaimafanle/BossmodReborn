@@ -160,7 +160,9 @@ sealed class CE43OnSerpentsWingsStates : StateMachineBuilder
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.CriticalEngagement, GroupID = 778, NameID = 17, PrimaryActorOID = (uint)OID.Boss)]
-public sealed class CE43OnSerpentsWings(WorldState ws, Actor primary) : BossModule(ws, primary, new(500f, 800f), new ArenaBoundsCircle(24.5f))
+// 24165 is a lethal outer ring. A 16y Turbine landing at radius 23.2y hit it;
+// a second victim was already at its inner edge (~20y) in the same replay.
+public sealed class CE43OnSerpentsWings(WorldState ws, Actor primary) : BossModule(ws, primary, new(500f, 800f), new ArenaBoundsCircle(20f))
 {
     private static readonly uint[] _enemies = [(uint)OID.Stormborne, (uint)OID.Waveborne, (uint)OID.Flameborne, (uint)OID.Explosive, (uint)OID.Deathwind, (uint)OID.Deathwater, (uint)OID.Deathfire, (uint)OID.Archer];
 

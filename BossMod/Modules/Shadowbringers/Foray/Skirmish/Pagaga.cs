@@ -14,7 +14,9 @@ public enum AID : uint
     PredatorClaws = 24930, // Bandersnatch->self, 3.0s, range 9, 90-degree cone
     BestialBlaze = 24931, // Bandersnatch->location, 3.0s, range 5 circle
     WideBlaster = 24932, // Torama->self, 3.0s, range 12, 90-degree cone
-    ChargedWhisker = 24933 // Torama->self, 3.0s, range 7 circle
+    ChargedWhisker = 24933, // Torama->self, 3.0s, range 7 circle
+    DeathSpin = 24413, // roaming magitek patrol, 8y self circle
+    MagitekNapalm = 24414 // roaming magitek patrol, 5y ground circle
 }
 
 sealed class BloodCyclone(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BloodCyclone, 5f);
@@ -23,6 +25,9 @@ sealed class BestialBlaze(BossModule module) : Components.SimpleAOEs(module, (ui
 sealed class WideBlaster(BossModule module) : Components.SimpleAOEs(module, (uint)AID.WideBlaster, new AOEShapeCone(12f, 45f.Degrees()));
 sealed class ChargedWhisker(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ChargedWhisker, 7f);
 sealed class BeastOrder(BossModule module) : Components.CastHint(module, (uint)AID.BeastOrder, "Pagaga is empowering her beasts", true);
+
+sealed class DeathSpin(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DeathSpin, 8f);
+sealed class MagitekNapalm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekNapalm, 5f);
 
 sealed class PagagaStates : StateMachineBuilder
 {
@@ -34,7 +39,9 @@ sealed class PagagaStates : StateMachineBuilder
             .ActivateOnEnter<BestialBlaze>()
             .ActivateOnEnter<WideBlaster>()
             .ActivateOnEnter<ChargedWhisker>()
-            .ActivateOnEnter<BeastOrder>();
+            .ActivateOnEnter<BeastOrder>()
+            .ActivateOnEnter<DeathSpin>()
+            .ActivateOnEnter<MagitekNapalm>();
     }
 }
 

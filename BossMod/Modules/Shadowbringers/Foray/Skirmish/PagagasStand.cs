@@ -16,6 +16,7 @@ public enum AID : uint
     MountainBreeze = 24806,
     GoldenTalons = 24807,
     MagitekLaser = 24417,
+    DiffractiveLaser = 24422,
     MagitekNapalm = 24424,
     GrandSword = 24425,
     AirstrikeLarge = 24703,
@@ -30,6 +31,7 @@ sealed class GoldenTalons(BossModule module) : Components.SimpleAOEs(module, (ui
 
 // Nearby patrols and bombardments remain active during the skirmish.
 sealed class MagitekLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekLaser, new AOEShapeRect(38f, 3f));
+sealed class DiffractiveLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DiffractiveLaser, 5f);
 sealed class MagitekNapalm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekNapalm, 8f);
 sealed class GrandSword(BossModule module) : Components.SimpleAOEs(module, (uint)AID.GrandSword, new AOEShapeCone(12f, 60f.Degrees()));
 sealed class AirstrikeLarge(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AirstrikeLarge, 10f);
@@ -80,6 +82,7 @@ sealed class PagagasStandStates : StateMachineBuilder
             .ActivateOnEnter<GoldenTalons>()
             .ActivateOnEnter<BeastOrder>()
             .ActivateOnEnter<MagitekLaser>()
+            .ActivateOnEnter<DiffractiveLaser>()
             .ActivateOnEnter<MagitekNapalm>()
             .ActivateOnEnter<GrandSword>()
             .ActivateOnEnter<AirstrikeLarge>()

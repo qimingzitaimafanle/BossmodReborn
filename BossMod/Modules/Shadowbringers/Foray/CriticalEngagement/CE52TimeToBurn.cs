@@ -40,8 +40,10 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
     private DateTime _eruptionStart; // timestamp of StartTime cast start
     private readonly List<Actor> _bombs = module.Enemies((uint)OID.TimeBomb1); // either 1 or 2 works, dunno what's the difference
     private readonly List<AOEInstance> _cycloneAOEs = [];
+    // Measured from the start of Start Time, including its 3s cast.
+    private const double Fast = 6.65d;
+    private const double Slow = 8.65d;
     private readonly List<(WPos pos, double delay)> _clocks = [];
-    private readonly List<WPos> _eruptionSafeSpots = [];
 
     private static readonly AOEShapeCone _shapeBomb = new(60f, 45f.Degrees());
     private static readonly AOEShapeRect _shapeCyclone = new(60f, 10f);
@@ -77,24 +79,28 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
         else if (_eruptionStart != default)
         {
             var countC = _clocks.Count;
-            var max = countC > 2 ? countC - 2 : countC;
-            var aoesC = _clockAOEsFor(max);
-            for (var i = 0; i < max; ++i)
+            var aoesC = _clockAOEsFor(countC);
+            var count = 0;
+            // Only the first unresolved wave is unsafe. Events in one wave can
+            // arrive on separate frames, and some clocks may be out of sight.
+            for (var i = 0; i < countC && _clocks[i].delay == _clocks[0].delay; ++i)
             {
                 var e = _clocks[i];
-                aoesC[i] = new(_shapeEruption, e.pos, default, _eruptionStart.AddSeconds(e.delay));
+                aoesC[count++] = new(_shapeEruption, e.pos, default, _eruptionStart.AddSeconds(e.delay));
             }
-            return aoesC.AsSpan(0, max);
+            return aoesC.AsSpan(0, count);
         }
         return [];
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
-        var count = _eruptionSafeSpots.Count;
-        for (var i = 0; i < count; ++i)
+        // A paused slow clock can still be covered by a bomb or a clone.
+        if (_eruptionStart != default && _bombsActivation == default && _cycloneAOEs.Count == 0 && _clocks.Count == 9 && _clocks[0].delay == Fast)
         {
-            _shapeEruption.Draw(Arena, _eruptionSafeSpots[i], default, Colors.SafeFromAOE);
+            foreach (var clock in _clocks)
+                if (clock.delay == Slow)
+                    _shapeEruption.Draw(Arena, clock.pos, default, Colors.SafeFromAOE);
         }
 
         base.DrawArenaBackground(pcSlot, pc);
@@ -112,12 +118,18 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
 
                 break;
             case (uint)AID.CrimsonCyclone:
-                _cycloneAOEs.Add(new(_shapeCyclone, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell)));
+                _cycloneAOEs.Add(new(_shapeCyclone, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell), actorID: caster.InstanceID));
                 break;
             case (uint)AID.StartTime:
                 _eruptionStart = WorldState.CurrentTime;
                 break;
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.CrimsonCyclone)
+            _cycloneAOEs.RemoveAll(aoe => aoe.ActorID == caster.InstanceID);
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -127,11 +139,7 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
             case (uint)AID.TimeBombAOE:
                 _bombsActivation = default;
                 break;
-            case (uint)AID.CrimsonCyclone:
-                _cycloneAOEs.RemoveAt(0);
-                break;
             case (uint)AID.TimeEruptionAOE:
-                _eruptionSafeSpots.Clear();
                 var count = _clocks.Count;
                 for (var i = 0; i < count; ++i)
                 {
@@ -159,8 +167,8 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
 
         var delay = state switch
         {
-            0x00010002u => 9.7d,
-            0x00010020u => 11.7d,
+            0x00010002u => Fast,
+            0x00010020u => Slow,
             _ => default
         };
         if (delay == default)
@@ -168,17 +176,9 @@ sealed class TimeEruptionBombReproduce(BossModule module) : Components.GenericAO
             return;
         }
 
+        _clocks.RemoveAll(c => c.pos.AlmostEqual(actor.Position, 1f));
         _clocks.Add((actor.Position, delay));
-        if (_clocks.Count == 9)
-        {
-            _clocks.Sort(static (a, b) => a.delay.CompareTo(b.delay));
-            var count = _clocks.Count;
-            if (count >= 2)
-            {
-                _eruptionSafeSpots.Add(_clocks[count - 2].pos);
-                _eruptionSafeSpots.Add(_clocks[count - 1].pos);
-            }
-        }
+        _clocks.Sort(static (a, b) => a.delay.CompareTo(b.delay));
     }
 }
 

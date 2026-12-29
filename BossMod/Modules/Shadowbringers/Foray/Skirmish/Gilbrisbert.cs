@@ -33,9 +33,19 @@ public sealed class Gilbrisbert(WorldState ws, Actor primary) : OpenWorldFate(ws
     protected override bool CheckPull() => PrimaryActor.FateID == 1732 && PrimaryActor.IsTargetable && PrimaryActor.InCombat
         && Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) == true;
 
-    // The puppeteer withdraws before the remaining summons leave combat.
-    public override bool CheckReset() => !PrimaryActor.InCombat || !PrimaryActor.IsTargetable
-        || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true;
+    // Dark Holy can resolve after the puppeteer withdraws. Other summons may
+    // start new casts and cancel them when they disengage a moment later.
+    public override bool CheckReset()
+    {
+        if (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true)
+            return true;
+        if (PrimaryActor.InCombat && PrimaryActor.IsTargetable)
+            return false;
+        foreach (var demon in Enemies((uint)OID.Archaeodemon))
+            if (demon.FateID == 1732 && demon.InCombat && !demon.IsDeadOrDestroyed)
+                return false;
+        return true;
+    }
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
@@ -47,7 +57,7 @@ public sealed class Gilbrisbert(WorldState ws, Actor primary) : OpenWorldFate(ws
     {
         base.CalculateModuleAIHints(slot, actor, assignment, hints);
         foreach (var enemy in hints.PotentialTargets)
-            if (enemy.Actor == PrimaryActor)
+            if (enemy.Actor == PrimaryActor && PrimaryActor.IsTargetable && PrimaryActor.InCombat)
                 enemy.Priority = 1;
     }
 }

@@ -26,14 +26,15 @@ sealed class AetherochemicalGrenado(BossModule module) : Components.SimpleAOEs(m
 
 sealed class HypertunedHavocStates : StateMachineBuilder
 {
-    public HypertunedHavocStates(BossModule module) : base(module)
+    public HypertunedHavocStates(HypertunedHavoc module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<EnhancedMobility>()
             .ActivateOnEnter<MagitekRay>()
             .ActivateOnEnter<DiffractiveLaser>()
-            .ActivateOnEnter<AetherochemicalGrenado>();
+            .ActivateOnEnter<AetherochemicalGrenado>()
+            .Raw.Update = () => module.PrimaryActor.IsDeadOrDestroyed && !module.BitsActive;
     }
 }
 
@@ -42,9 +43,24 @@ public sealed class HypertunedHavoc(WorldState ws, Actor primary) : OpenWorldFat
 {
     private static readonly uint[] adds = [(uint)OID.MagitekBit, (uint)OID.MagitekBitGrenado];
 
-    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
-    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
-    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+    // The first pair of rays can land after Gabriel withdraws. A second pair
+    // can still be casting until the bits leave combat and cancel together.
+    internal bool BitsActive
+    {
+        get
+        {
+            foreach (var oid in adds)
+                foreach (var bit in Enemies(oid))
+                    if (bit.FateID == 1739 && bit.InCombat && !bit.IsDeadOrDestroyed)
+                        return true;
+            return false;
+        }
+    }
+
+    protected override bool CheckPull() => WorldState.CurrentCFCID == 778 && PrimaryActor.FateID == 1739 && PrimaryActor.IsTargetable && !PrimaryActor.IsDeadOrDestroyed
+        && PrimaryActor.InCombat && Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) == true;
+    public override bool CheckReset() => !PrimaryActor.InCombat && !BitsActive
+        || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true;
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
@@ -54,13 +70,14 @@ public sealed class HypertunedHavoc(WorldState ws, Actor primary) : OpenWorldFat
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.CalculateModuleAIHints(slot, actor, assignment, hints);
         var count = hints.PotentialTargets.Count;
         for (var i = 0; i < count; ++i)
         {
             var e = hints.PotentialTargets[i];
             e.Priority = e.Actor.OID switch
             {
-                (uint)OID.Boss => 1,
+                (uint)OID.Boss when e.Actor.FateID == 1739 && e.Actor.InCombat && e.Actor.IsTargetable && !e.Actor.IsDeadOrDestroyed => 1,
                 _ when e.Actor.InCombat => 0,
                 _ => AIHints.Enemy.PriorityUndesirable
             };

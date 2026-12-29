@@ -26,41 +26,63 @@ sealed class CubicRay(BossModule module) : Components.SimpleAOEs(module, (uint)A
 
 sealed class AttackOfTheSupersoldiersStates : StateMachineBuilder
 {
-    public AttackOfTheSupersoldiersStates(BossModule module) : base(module)
+    public AttackOfTheSupersoldiersStates(AttackOfTheSupersoldiers module) : base(module)
     {
         TrivialPhase()
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<MagitekRay>()
             .ActivateOnEnter<DiffractiveLaser>()
             .ActivateOnEnter<ThrownFlames>()
-            .ActivateOnEnter<CubicRay>();
+            .ActivateOnEnter<CubicRay>()
+            .Raw.Update = () => module.PrimaryActor.IsDeadOrDestroyed && !module.HasNearbyEnemies(false);
     }
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 778u, NameID = 1740u)]
 public sealed class AttackOfTheSupersoldiers(WorldState ws, Actor primary) : OpenWorldFate(ws, primary)
 {
-    private static readonly uint[] adds = [(uint)OID.MagitekBit, (uint)OID.FourthLegionSatellite];
+    private static readonly uint[] _units = [(uint)OID.Boss, (uint)OID.MagitekBit, (uint)OID.FourthLegionSatellite];
 
-    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
-    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
-    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+    // Five Gabriels share the encounter. Their satellites and bits can still
+    // be casting when the last Gabriel dies and only disengage a few seconds later.
+    private static bool Engaged(Actor unit) => unit.FateID == 1740 && unit.InCombat && !unit.IsAlly && !unit.IsDeadOrDestroyed;
+
+    internal bool HasNearbyEnemies(bool pulling)
+    {
+        if (Raid.Player() is not { } player)
+            return false;
+        foreach (var oid in _units)
+        {
+            if (pulling && oid != (uint)OID.Boss)
+                continue;
+            foreach (var unit in Enemies(oid))
+                if (Engaged(unit) && (!pulling || unit.IsTargetable) && player.Position.InCircle(unit.Position, pulling ? 50f : 60f))
+                    return true;
+        }
+        return false;
+    }
+
+    protected override bool CheckPull() => WorldState.CurrentCFCID == 778 && PrimaryActor.FateID == 1740 && HasNearbyEnemies(true);
+    public override bool CheckReset() => !HasNearbyEnemies(false);
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
-        Arena.Actor(PrimaryActor);
-        Arena.Actors(this, adds);
+        foreach (var oid in _units)
+            foreach (var unit in Enemies(oid))
+                if (Engaged(unit))
+                    Arena.Actor(unit);
     }
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.CalculateModuleAIHints(slot, actor, assignment, hints);
         var count = hints.PotentialTargets.Count;
         for (var i = 0; i < count; ++i)
         {
             var e = hints.PotentialTargets[i];
             e.Priority = e.Actor.OID switch
             {
-                (uint)OID.Boss => 1,
+                (uint)OID.Boss when Engaged(e.Actor) && e.Actor.IsTargetable => 1,
                 _ when e.Actor.InCombat => 0,
                 _ => AIHints.Enemy.PriorityUndesirable
             };

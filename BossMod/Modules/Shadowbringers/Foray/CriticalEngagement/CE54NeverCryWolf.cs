@@ -51,6 +51,39 @@ sealed class Shatter(BossModule module) : Components.SimpleAOEs(module, (uint)AI
 
 sealed class BracingWind(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.BracingWind, 40f, false, 1, new AOEShapeRect(60f, 6f), Kind.DirForward)
 {
+    // The wind hits when the helpers fire, about 0.6s after the sprites finish.
+    // Keep the four lanes active so Lunar Cry cannot steer us across a lane early.
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == WatchedAction)
+            Casters.Add(new(spell.LocXZ, Distance, Module.CastFinishAt(spell, 0.6d), Shape, spell.Rotation, KnockbackKind, actorID: caster.InstanceID));
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (!spell.EventHappened)
+            base.OnCastFinished(caster, spell);
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == (uint)AID.BracingWindAOE)
+            for (var i = Casters.Count - 1; i >= 0; --i)
+                if (Casters[i].Origin.AlmostEqual(caster.Position, 0.2f))
+                {
+                    Casters.RemoveAt(i);
+                    ++NumCasts;
+                    break;
+                }
+    }
+
+    public override void Update()
+    {
+        for (var i = Casters.Count - 1; i >= 0; --i)
+            if (WorldState.CurrentTime > Casters[i].Activation.AddSeconds(0.5d))
+                Casters.RemoveAt(i);
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         const float length = 24f * 2f; // casters are at the border, orthogonal to borders
@@ -93,6 +126,12 @@ sealed class LunarCry(BossModule module) : Components.CastLineOfSightAOE(module,
         }
     }
 
+    public override void OnActorDestroyed(Actor actor)
+    {
+        if (actor.OID == (uint)OID.Icicle)
+            _safePillars.Remove(actor);
+    }
+
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         base.OnCastStarted(caster, spell);
@@ -103,11 +142,10 @@ sealed class LunarCry(BossModule module) : Components.CastLineOfSightAOE(module,
     }
 }
 
-// this AOE only got 2s cast time, but the actors already spawn 4.5s earlier, so we can use that to our advantage
+// Imaginifers normally telegraph their lanes on spawn, before the short cast.
 sealed class ThermalGust(BossModule module) : Components.GenericAOEs(module)
 {
-    private readonly List<AOEInstance> _aoes = [];
-
+    private readonly List<AOEInstance> _aoes = [with(6)];
     private static readonly AOEShapeRect _shape = new(60f, 2f);
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectionsMarshal.AsSpan(_aoes);
@@ -115,17 +153,45 @@ sealed class ThermalGust(BossModule module) : Components.GenericAOEs(module)
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == (uint)OID.Imaginifer)
+            Add(actor, actor.Position.Quantized(), actor.Rotation, WorldState.FutureTime(6.5d));
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.ThermalGust)
         {
-            _aoes.Add(new(_shape, actor.Position.Quantized(), actor.Rotation, WorldState.FutureTime(6.5d)));
+            Remove(caster);
+            Add(caster, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell));
         }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.ThermalGust)
-        {
-            _aoes.RemoveAt(0);
-        }
+            Remove(caster);
+    }
+
+    public override void OnActorDestroyed(Actor actor)
+    {
+        if (actor.OID == (uint)OID.Imaginifer)
+            Remove(actor);
+    }
+
+    private void Add(Actor actor, WPos pos, Angle rotation, DateTime activation)
+        => _aoes.Add(new(_shape, pos, rotation, activation, actorID: actor.InstanceID, shapeDistance: new SDRect(pos, rotation, 60f, 0f, 2f)));
+
+    private void Remove(Actor actor)
+    {
+        for (var i = _aoes.Count - 1; i >= 0; --i)
+            if (_aoes[i].ActorID == actor.InstanceID)
+                _aoes.RemoveAt(i);
+    }
+
+    public override void Update()
+    {
+        for (var i = _aoes.Count - 1; i >= 0; --i)
+            if (WorldState.CurrentTime > _aoes[i].Activation.AddSeconds(0.5d))
+                _aoes.RemoveAt(i);
     }
 }
 
@@ -185,7 +251,15 @@ sealed class AgeOfEndlessFrost(BossModule module) : Components.GenericRotatingAO
 sealed class StormWithout(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StormWithout, new AOEShapeDonut(10f, 40f));
 sealed class StormWithin(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StormWithin, 10f);
 sealed class AncientGlacier(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AncientGlacierAOE, 6f);
-sealed class Glaciation(BossModule module) : Components.RaidwideCast(module, (uint)AID.Glaciation);
+sealed class Glaciation(BossModule module) : Components.RaidwideCast(module, (uint)AID.GlaciationAOE)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        // Two helpers split one raidwide. Their casts outlast the boss visual.
+        if (Casters.Count != 0)
+            hints.AddPredictedDamage(AffectedPlayers(), Module.CastFinishAt(Casters[0].CastInfo));
+    }
+}
 
 sealed class CE54NeverCryWolfStates : StateMachineBuilder
 {

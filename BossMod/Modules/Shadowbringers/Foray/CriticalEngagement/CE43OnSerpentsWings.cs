@@ -43,6 +43,7 @@ sealed class Fire(BossModule module) : Components.SimpleAOEGroupsByTimewindow(mo
 sealed class Turbine(BossModule module) : Components.GenericKnockback(module)
 {
     private Knockback[] _source = [];
+    private ulong _firstHelper;
 
     public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _source;
     public bool Pending => _source.Length != 0;
@@ -52,7 +53,10 @@ sealed class Turbine(BossModule module) : Components.GenericKnockback(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.Turbine)
-            _source = [new(spell.LocXZ, 16f, Module.CastFinishAt(spell, 0.8d), actorID: caster.InstanceID)];
+        {
+            _firstHelper = default;
+            _source = [new(spell.LocXZ, 16f, Module.CastFinishAt(spell, 0.9d), actorID: caster.InstanceID)];
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
@@ -63,12 +67,26 @@ sealed class Turbine(BossModule module) : Components.GenericKnockback(module)
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        // Two helpers split the raid into separate packets for the same knockback.
-        if (spell.Action.ID == (uint)AID.TurbineKnockback && Pending)
+        if (spell.Action.ID != (uint)AID.TurbineKnockback || !Pending)
+            return;
+
+        // The two helpers hit different players, sometimes a few frames apart.
+        // Keep projecting the landing until our packet or the second group.
+        if ((_firstHelper == default || _firstHelper == caster.InstanceID) && Raid.Player() is { IsDeadOrDestroyed: false } player)
         {
-            _source = [];
-            ++NumCasts;
+            _firstHelper = caster.InstanceID;
+            var hit = spell.MainTargetID == player.InstanceID;
+            foreach (var target in spell.Targets)
+                if (target.ID == player.InstanceID)
+                {
+                    hit = true;
+                    break;
+                }
+            if (!hit)
+                return;
         }
+        _source = [];
+        ++NumCasts;
     }
 
     public override void Update()

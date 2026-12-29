@@ -26,6 +26,8 @@ sealed class MagitekCannon(BossModule module) : Components.SimpleAOEs(module, (u
 sealed class EnhancedMobility(BossModule module) : Components.SimpleAOEs(module, (uint)AID.EnhancedMobility, new AOEShapeRect(18f, 4f));
 sealed class LinearDive(BossModule module) : Components.SimpleAOEs(module, (uint)AID.LinearDive, new AOEShapeRect(15f, 3f));
 
+sealed class JammerRadius(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DynamicSensoryJammer, 20f);
+
 sealed class DynamicSensoryJammer(BossModule module) : Components.StayMove(module, 3f)
 {
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
@@ -53,6 +55,7 @@ sealed class AnotherPilotEpisodeStates : StateMachineBuilder
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<EnhancedMobility>()
             .ActivateOnEnter<LinearDive>()
+            .ActivateOnEnter<JammerRadius>()
             .ActivateOnEnter<DynamicSensoryJammer>();
     }
 }
@@ -74,6 +77,7 @@ public sealed class AnotherPilotEpisode(WorldState ws, Actor primary) : OpenWorl
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.CalculateModuleAIHints(slot, actor, assignment, hints);
         var count = hints.PotentialTargets.Count;
         for (var i = 0; i < count; ++i)
         {

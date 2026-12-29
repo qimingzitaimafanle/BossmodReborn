@@ -27,6 +27,7 @@ static void Run()
         ("Moving opener locks its origin and direction before the actor stops", MovingOpener),
         ("Cancel, duplicate effect, missing effect and replacement", Cancel),
         ("Near-boss navigation for successive rotations", Navigation),
+        ("Cross overlap prefers a safe corner for the next swing without adding a forbidden sector", CrossOverlap),
         ("Cacus death during windup, live fire cast and late entry", Handoff),
         ("FATE identity, range, return and reset", Reset)
     ];
@@ -142,6 +143,42 @@ static void Navigation()
         f.Stop(f.Boss);
     }
     f.Empty();
+}
+
+static void CrossOverlap()
+{
+    using var f = new Fight();
+    var boss = Center + new WDir(3.8f, -2.3f);
+    var helper = f.Spawn(0x2EA1);
+    f.Move(f.Boss, boss);
+    f.Move(f.Player, boss + new WDir(3, -0.4f));
+    f.Cast(f.Boss, Sword, 9, -74);
+    f.Cast(helper, 20928, 4.5f, 0);
+    Check(f.Hints().GoalZones.Count == 0, "Cross finishes before the first swing");
+    f.Stop(helper);
+    f.Step(9);
+    f.Strike(Sword, -74);
+    f.Stop(f.Boss);
+    f.Step(0.42f);
+    f.Cast(helper, 20928, 4.5f, 0);
+    var hints = f.Hints();
+    var safe = Center + new WDir(-10, -10);
+    var trapped = Center + new WDir(10, 10);
+    Check(hints.ForbiddenZones.Count == 2 && hints.ForbiddenZones.All(z => !z.Item1.Contains(safe) && !z.Item1.Contains(trapped)), "An extra slice was forbidden");
+    var score = hints.GoalZones.Single();
+    Check(score(safe) > score(trapped) && score(safe) > score(boss + new WDir(-29, 0)), "No preference for the corner safe on both swings");
+    f.Move(f.Player, boss + new WDir(-29, 0));
+    Check(f.Hints().GoalZones.Count == 0, "Pulled a distant player into the swing");
+    f.Move(f.Player, safe);
+    f.Stop(helper);
+    Check(f.Hints().GoalZones.Count == 0, "Cross preference survived cancellation");
+    f.Step(1.84f);
+    f.Cast(f.Boss, Follow, 0.5f, 166);
+    f.Step(0.5f);
+    f.Strike(Follow, 166);
+    f.Stop(f.Boss);
+    f.Cast(helper, 20928, 4.5f, 0);
+    Check(f.Hints().GoalZones.Count == 0 && f.Hints().ForbiddenZones.Count == 2, "Predicted an extra turn after the last swing");
 }
 
 static void Handoff()

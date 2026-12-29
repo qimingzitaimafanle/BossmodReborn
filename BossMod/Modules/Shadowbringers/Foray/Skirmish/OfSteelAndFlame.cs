@@ -66,11 +66,28 @@ sealed class GrandSword(BossModule module) : Components.GenericAOEs(module)
     private readonly AOEInstance[] _next = new AOEInstance[1];
     private int _remaining;
     private bool _doubleSweep;
+    private Func<WPos, float>? _crossGoal;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _remaining > 0 ? _next : [];
 
     private void Predict(WPos origin, Angle rotation, DateTime activation)
-        => _next[0] = new(_shape, origin, rotation, activation, Colors.Danger, actorID: Module.PrimaryActor.InstanceID, shapeDistance: _shape.Distance(origin, rotation));
+    {
+        _next[0] = new(_shape, origin, rotation, activation, Colors.Danger, actorID: Module.PrimaryActor.InstanceID, shapeDistance: _shape.Distance(origin, rotation));
+        _crossGoal = null;
+    }
+
+    private static Func<WPos, float> PreferCorner(WPos origin, WDir following)
+        => p => p.InCircle(origin, _shape.Radius) && !p.InCone(origin, following, _shape.HalfAngle) ? 0.05f : 0f;
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        // A cross resolving after this swing can trap us in the following slice.
+        // Break ties between safe corners without forbidding a second sector.
+        if (_remaining > 1 && Module.FindComponent<GrandCrossflame>() is { Casters: [var cross, ..] }
+            && cross.Activation > _next[0].Activation && actor.Position.InCircle(_next[0].Origin, _shape.Radius))
+            hints.GoalZones.Add(_crossGoal ??= PreferCorner(_next[0].Origin, (_next[0].Rotation + _turn).ToDirection()));
+    }
 
     // Cacus can repeat the three-hit pattern before the phase change. The
     // animation resets on the second six-hit sequence, so latch the transition.

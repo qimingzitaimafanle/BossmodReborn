@@ -4,6 +4,7 @@ public enum OID : uint
 {
     Boss = 0x33B5,
     MagitekBit = 0x33ED,
+    BitHelldiver = 0x33E0,
     Sasquatch = 0x3291
 }
 
@@ -12,6 +13,7 @@ public enum AID : uint
     MagitekCannon = 25100,
     DynamicSensoryJammer = 25102,
     EnhancedMobility = 25103,
+    HelldiverCharge = 25105,
     BitLaser = 25184,
     MagitekLaser = 24417,
     GrandSword = 24425,
@@ -20,6 +22,7 @@ public enum AID : uint
 
 sealed class MagitekCannon(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekCannon, 3f);
 sealed class EnhancedMobility(BossModule module) : Components.SimpleAOEs(module, (uint)AID.EnhancedMobility, new AOEShapeRect(15f, 4f));
+sealed class HelldiverCharge(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HelldiverCharge, new AOEShapeRect(15f, 3f));
 sealed class BitLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BitLaser, new AOEShapeRect(75f, 2f));
 sealed class MagitekLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekLaser, new AOEShapeRect(38f, 3f));
 sealed class GrandSword(BossModule module) : Components.SimpleAOEs(module, (uint)AID.GrandSword, new AOEShapeCone(12f, 60f.Degrees()));
@@ -49,6 +52,7 @@ sealed class DeltaGabrielStates : StateMachineBuilder
         TrivialPhase()
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<EnhancedMobility>()
+            .ActivateOnEnter<HelldiverCharge>()
             .ActivateOnEnter<BitLaser>()
             .ActivateOnEnter<MagitekLaser>()
             .ActivateOnEnter<GrandSword>()
@@ -65,7 +69,19 @@ sealed class DeltaGabrielStates : StateMachineBuilder
 public sealed class DeltaGabriel(WorldState ws, Actor primary) : OpenWorldFate(ws, primary)
 {
     // Bits finish their own casts after Gabriel dies.
-    internal bool BitsActive => IsAnyActorInCombat((uint)OID.MagitekBit);
+    private static readonly uint[] _bits = [(uint)OID.MagitekBit, (uint)OID.BitHelldiver];
+
+    internal bool BitsActive
+    {
+        get
+        {
+            foreach (var oid in _bits)
+                foreach (var bit in Enemies(oid))
+                    if (bit.FateID == 1730 && bit.InCombat && !bit.IsDeadOrDestroyed)
+                        return true;
+            return false;
+        }
+    }
 
     // Enhanced Mobility can take Gabriel over 60y from a player still inside the FATE.
     // Before the client enters the FATE, use the boss to detect an approaching player.
@@ -84,7 +100,7 @@ public sealed class DeltaGabriel(WorldState ws, Actor primary) : OpenWorldFate(w
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         Arena.Actor(PrimaryActor);
-        Arena.Actors(Enemies((uint)OID.MagitekBit));
+        Arena.Actors(this, _bits);
     }
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)

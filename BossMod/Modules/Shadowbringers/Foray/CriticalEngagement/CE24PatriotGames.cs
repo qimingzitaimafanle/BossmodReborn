@@ -164,14 +164,11 @@ sealed class ElectrochemicalReaction(BossModule module) : Components.GenericAOEs
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        if (_towers.Towers.Count != 0)
+        if (_towers.Towers.Count != 0 && !_towers.Towers[0].ForbiddenSoakers[slot])
         {
-            if (!_towers.Towers[0].ForbiddenSoakers[slot])
-            {
-                return;
-            }
-            base.AddAIHints(slot, actor, assignment, hints);
+            return;
         }
+        base.AddAIHints(slot, actor, assignment, hints);
     }
 }
 

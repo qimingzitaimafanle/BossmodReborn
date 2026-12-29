@@ -44,8 +44,30 @@ public enum AID : uint
 
 class TectonicEruption(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TectonicEruption, 6f);
 class RockCutter(BossModule module) : Components.SingleTargetDelayableCast(module, (uint)AID.RockCutter);
-class AncientQuake(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.AncientQuake, (uint)AID.AncientQuakeAOE, 0.8f);
-class Roxxor(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.Roxxor, 6f);
+sealed class AncientQuake(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.AncientQuake, (uint)AID.AncientQuakeAOE, 0.8d)
+{
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == ActionVisual && !spell.EventHappened)
+            Activation = default;
+    }
+}
+
+sealed class Roxxor(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.Roxxor, 6f)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        // The generic spread logic skips avoidance with a solo party, but
+        // helpers can target any player participating in this engagement.
+        if (!EnableHints || Spreads.Count == 0 || Raid.WithSlot(includeDead: IncludeDeadTargets).Length >= 2)
+            return;
+
+        foreach (var spread in ActiveSpreads)
+            if (spread.Target != actor && !spread.Target.IsDeadOrDestroyed)
+                hints.AddForbiddenZone(new SDCircle(spread.Target.Position.Quantized(), spread.Radius + ExtraAISpreadThreshold), spread.Activation);
+    }
+}
 
 // Each visual produces a single raidwide, split across two helper packets.
 sealed class TowerRaidwides(BossModule module) : Components.RaidwideCastsDelay(module,
@@ -176,42 +198,53 @@ class IntractableLand(BossModule module) : Components.Exaflare(module, 8f)
     }
 }
 
-class Hammerfall(BossModule module) : Components.GenericAOEs(module)
+sealed class Hammerfall : Components.SimpleAOEs
 {
-    private readonly List<AOEInstance> _aoes = [with(3)];
-    private static readonly AOEShapeCircle circle = new(37f);
-
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
-    {
-        var count = _aoes.Count;
-        if (count == 0)
-        {
-            return [];
-        }
-
-        var aoes = CollectionsMarshal.AsSpan(_aoes);
-        var max = count > 2 ? 2 : count;
-        if (count > 1)
-        {
-            aoes[0].Color = Colors.Danger;
-        }
-        return aoes[..max];
-    }
+    public Hammerfall(BossModule module) : base(module, (uint)AID.Hammerfall, 37f, 2) => MaxDangerColor = 1;
 
     public override void OnActorCreated(Actor actor)
     {
-        if (actor.OID == (uint)OID.Hammer)
-        {
-            _aoes.Add(new(circle, actor.Position.Quantized(), default, WorldState.FutureTime(12.6d)));
-        }
+        if (actor.OID != (uint)OID.Hammer)
+            return;
+
+        var origin = actor.Position.Quantized();
+        foreach (var aoe in Casters)
+            if (aoe.Origin.AlmostEqual(origin, 0.5f))
+                return;
+
+        // The hammer object gives an early preview, about 5s before the helper cast.
+        Casters.Add(new(Shape, origin, default, WorldState.FutureTime(12.9d), actorID: actor.InstanceID, shapeDistance: Shape.Distance(origin, default)));
+        SortHelpers.SortAOEByActivation(Casters);
     }
 
-    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (_aoes.Count != 0 && spell.Action.ID == (uint)AID.Hammerfall)
-        {
-            _aoes.RemoveAt(0);
-        }
+        if (spell.Action.ID != WatchedAction)
+            return;
+
+        // Replace just this preview. The same helper can cast again at another
+        // location, and late joiners may see the cast without the object.
+        for (var i = 0; i < Casters.Count; ++i)
+            if (Casters[i].Origin.AlmostEqual(spell.LocXZ, 0.5f))
+            {
+                Casters.RemoveAt(i);
+                break;
+            }
+        base.OnCastStarted(caster, spell);
+        SortHelpers.SortAOEByActivation(Casters);
+    }
+
+    public override void OnActorDestroyed(Actor actor)
+    {
+        for (var i = Casters.Count - 1; i >= 0; --i)
+            if (Casters[i].ActorID == actor.InstanceID)
+                Casters.RemoveAt(i);
+    }
+
+    public override void Update()
+    {
+        while (Casters.Count != 0 && WorldState.CurrentTime > Casters[0].Activation.AddSeconds(1d))
+            Casters.RemoveAt(0);
     }
 }
 

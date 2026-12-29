@@ -153,7 +153,7 @@ sealed class ThermalGust(BossModule module) : Components.GenericAOEs(module)
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == (uint)OID.Imaginifer)
-            Add(actor, actor.Position.Quantized(), actor.Rotation, WorldState.FutureTime(6.5d));
+            Add(actor, actor.Position.Quantized(), actor.Rotation, WorldState.FutureTime(7d));
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -241,9 +241,18 @@ sealed class AgeOfEndlessFrost(BossModule module) : Components.GenericRotatingAO
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID is (uint)AID.AgeOfEndlessFrostFirstAOE or (uint)AID.AgeOfEndlessFrostRestAOE)
+        if (!spell.EventHappened && spell.Action.ID is (uint)AID.AgeOfEndlessFrostFirstCW or (uint)AID.AgeOfEndlessFrostFirstCCW)
         {
-            AdvanceSequence(spell.LocXZ, spell.Rotation, WorldState.CurrentTime);
+            _rotation.Clear();
+            _increment = default;
+            Sequences.Clear();
+        }
+        else if (spell.Action.ID is (uint)AID.AgeOfEndlessFrostFirstAOE or (uint)AID.AgeOfEndlessFrostRestAOE)
+        {
+            if (spell.EventHappened)
+                AdvanceSequence(spell.LocXZ, spell.Rotation, WorldState.CurrentTime);
+            else
+                Sequences.RemoveAll(s => s.Origin.AlmostEqual(spell.LocXZ, 1f) && s.Rotation.AlmostEqual(spell.Rotation, 0.05f));
         }
     }
 }
@@ -258,6 +267,31 @@ sealed class Glaciation(BossModule module) : Components.RaidwideCast(module, (ui
         // Two helpers split one raidwide. Their casts outlast the boss visual.
         if (Casters.Count != 0)
             hints.AddPredictedDamage(AffectedPlayers(), Module.CastFinishAt(Casters[0].CastInfo));
+    }
+}
+
+// The second Glaciation still hits after all six Imaginifers are gone.
+// Its two instant helper events split a single raidwide.
+sealed class GlaciationEnrage(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.GlaciationEnrage, (uint)AID.GlaciationEnrageAOE, 0.77d)
+{
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == ActionVisual)
+            Activation = WorldState.FutureTime(Delay);
+        else if (Activation != default)
+            base.OnEventCast(caster, spell);
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == ActionVisual && !spell.EventHappened)
+            Activation = default;
+    }
+
+    public override void Update()
+    {
+        if (Activation != default && WorldState.CurrentTime > Activation.AddSeconds(0.6d))
+            Activation = default;
     }
 }
 
@@ -276,7 +310,8 @@ sealed class CE54NeverCryWolfStates : StateMachineBuilder
             .ActivateOnEnter<StormWithout>()
             .ActivateOnEnter<StormWithin>()
             .ActivateOnEnter<AncientGlacier>()
-            .ActivateOnEnter<Glaciation>();
+            .ActivateOnEnter<Glaciation>()
+            .ActivateOnEnter<GlaciationEnrage>();
     }
 }
 

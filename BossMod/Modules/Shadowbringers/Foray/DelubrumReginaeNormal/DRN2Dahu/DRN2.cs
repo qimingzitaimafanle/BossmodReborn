@@ -6,11 +6,11 @@ sealed class HotCharge(BossModule module) : Components.ChargeAOEs(module, (uint)
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);
-        if (((++NumCasts) & 1) == 0)
+        // Hints can be queried multiple times per frame. Follow only the current charge.
+        if (Module.PrimaryActor.CastInfo is { } cast && cast.Action.ID == WatchedAction)
         {
-            return;
+            hints.GoalZones.Add(AIHints.GoalSingleTarget(cast.LocXZ, 6f, 5f));
         }
-        hints.GoalZones.Add(AIHints.GoalSingleTarget(Module.PrimaryActor.CastInfo?.LocXZ ?? Arena.Center, 6f, 5f)); // follow the charge
     }
 }
 

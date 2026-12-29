@@ -14,7 +14,8 @@ public enum AID : uint
     EnhancedMobility = 25103,
     BitLaser = 25184,
     MagitekLaser = 24417,
-    GrandSword = 24425
+    GrandSword = 24425,
+    RockThrow = 24560
 }
 
 sealed class MagitekCannon(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekCannon, 3f);
@@ -23,6 +24,7 @@ sealed class BitLaser(BossModule module) : Components.SimpleAOEs(module, (uint)A
 sealed class MagitekLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekLaser, new AOEShapeRect(38f, 3f));
 sealed class GrandSword(BossModule module) : Components.SimpleAOEs(module, (uint)AID.GrandSword, new AOEShapeCone(12f, 60f.Degrees()));
 sealed class Jammer(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DynamicSensoryJammer, 20f);
+sealed class RockThrow(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RockThrow, 5f);
 
 // On approach, two Sasquatches can hit the same player with simultaneous
 // instant single-target attacks. Do not treat these as avoidable ground AOEs.
@@ -53,6 +55,8 @@ sealed class DeltaGabrielStates : StateMachineBuilder
             .ActivateOnEnter<Jammer>()
             .ActivateOnEnter<AnotherPilotEpisode.DynamicSensoryJammer>()
             .ActivateOnEnter<Pursuit>()
+            .ActivateOnEnter<RockThrow>()
+            .ActivateOnEnter<Thuban.MagitekNapalm>()
             .Raw.Update = () => module.PrimaryActor.IsDestroyed || module.PrimaryActor.IsDead && !module.BitsActive;
     }
 }
@@ -63,11 +67,19 @@ public sealed class DeltaGabriel(WorldState ws, Actor primary) : OpenWorldFate(w
     // Bits finish their own casts after Gabriel dies.
     internal bool BitsActive => IsAnyActorInCombat((uint)OID.MagitekBit);
 
-    protected override bool CheckPull() => PrimaryActor.FateID == 1730 && !PrimaryActor.IsDeadOrDestroyed && PrimaryActor.IsTargetable && PrimaryActor.InCombat
-        && Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) == true;
+    // Enhanced Mobility can take Gabriel over 60y from a player still inside the FATE.
+    // Before the client enters the FATE, use the boss to detect an approaching player.
+    private bool InRange(float radius)
+    {
+        var fate = WorldState.Client.ActiveFate;
+        var center = fate.ID == 1730 ? new WPos(fate.Center) : PrimaryActor.Position;
+        return Raid.Player()?.Position.InCircle(center, radius) == true;
+    }
 
-    public override bool CheckReset() => (!PrimaryActor.IsDead && !PrimaryActor.InCombat)
-        || Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) != true;
+    protected override bool CheckPull() => PrimaryActor.FateID == 1730 && !PrimaryActor.IsDeadOrDestroyed && PrimaryActor.IsTargetable && PrimaryActor.InCombat
+        && InRange(50f);
+
+    public override bool CheckReset() => !PrimaryActor.IsDead && !PrimaryActor.InCombat || !InRange(60f);
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {

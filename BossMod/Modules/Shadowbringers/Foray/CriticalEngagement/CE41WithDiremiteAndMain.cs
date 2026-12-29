@@ -197,7 +197,7 @@ class Hailfire(BossModule module) : Components.GenericBaitAway(module)
     {
         if (spell.Action.ID == (uint)AID.Hailfire)
         {
-            _activation = Module.CastFinishAt(spell, 0.25d);
+            _activation = Module.CastFinishAt(spell, 0.2d);
             RebuildBaits();
         }
     }
@@ -211,7 +211,7 @@ class Hailfire(BossModule module) : Components.GenericBaitAway(module)
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.Hailfire)
-            _activation = WorldState.FutureTime(0.25d);
+            _activation = WorldState.FutureTime(0.2d);
         else if (spell.Action.ID == (uint)AID.HailfireAOE && _activation != default)
         {
             if (++_next == _targets.Length)
@@ -240,6 +240,19 @@ class Hailfire(BossModule module) : Components.GenericBaitAway(module)
     {
         if (_activation != default && WorldState.CurrentTime > _activation.AddSeconds(1d))
             ResetShots();
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        // Numbered shots hit separately. A shared prediction would assign
+        // everyone the time of the first shot.
+        foreach (var bait in CurrentBaits)
+        {
+            var target = Raid.FindSlot(bait.Target.InstanceID);
+            if (target >= 0 && !bait.Target.IsDeadOrDestroyed)
+                hints.AddPredictedDamage(new BitMask().WithBit(target), bait.Activation);
+        }
     }
 
     // Icons can arrive out of order. Advance by shot number even when an icon

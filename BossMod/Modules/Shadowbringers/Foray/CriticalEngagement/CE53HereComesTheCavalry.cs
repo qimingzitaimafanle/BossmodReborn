@@ -28,7 +28,7 @@ public enum AID : uint
     RideDown = 23939, // Boss->self, 6.0s cast, range 60 width 60 rect visual
     RideDownAOE = 23940, // Helper->self, 6.5s cast, ???, knockback side 12
     CallRaze = 23948, // Boss->self, 3.0s cast, single-target, visual
-    Raze = 23949, // ImperialAssaultCraft->location, no cast, ???, raidwide?
+    Raze = 23949, // ImperialAssaultCraft->location, 3 raidwide hits split between two craft
     RawSteel = 23943, // Boss->player, 5.0s cast, width 4 rect charge cleaving tankbuster
     CloseQuarters = 23944, // Boss->self, 5.0s cast, single-target, visual
     CloseQuartersAOE = 23945, // Helper->self, 5.0s cast, range 15 circle
@@ -44,12 +44,138 @@ public enum TetherID : uint
     RawSteel = 57 // Boss->player
 }
 
-sealed class StormSlash(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StormSlash, new AOEShapeCone(8f, 60f.Degrees()));
-sealed class MagitekBurst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekBurst, 8f);
+// These casts stay visible during the push. Only their projected landing
+// checks should constrain the player's position before it resolves.
+abstract class CavalryAOE(BossModule module, AID aid, AOEShape shape) : Components.SimpleAOEs(module, (uint)aid, shape)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        var kb = Module.FindComponent<CavalryKnockback>();
+        foreach (var aoe in Casters)
+            if (kb?.Projects(aoe.Activation) != true)
+                hints.AddForbiddenZone(aoe.ShapeDistance!, aoe.Activation);
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        var kb = Module.FindComponent<CavalryKnockback>();
+        foreach (var aoe in Casters)
+            if (kb?.Projects(aoe.Activation) != true && aoe.Check(actor.Position))
+            {
+                hints.Add(WarningText);
+                return;
+            }
+    }
+}
+
+sealed class StormSlash(BossModule module) : CavalryAOE(module, AID.StormSlash, new AOEShapeCone(8f, 60f.Degrees()));
+sealed class MagitekBurst(BossModule module) : CavalryAOE(module, AID.MagitekBurst, new AOEShapeCircle(8f));
 sealed class BurnishedJoust(BossModule module) : Components.ChargeAOEs(module, (uint)AID.BurnishedJoust, 3f);
 
-// note: there are two casters, probably to avoid 32-target limit - we only want to show one
-sealed class GustSlash(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.GustSlashAOE, 35f, true, 1, null, Kind.DirForward);
+// The two helpers split the party. Both describe the same movement.
+sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(module, maxCasts: 1)
+{
+    private static readonly AOEShapeCone Half = new(30f, 90f.Degrees());
+    private readonly HashSet<ulong> _helpers = [];
+    private Knockback[] _sources = [];
+
+    public bool Projects(DateTime time) => _sources.Length != 0 && (time - _sources[0].Activation).TotalSeconds is >= 0d and <= 2.8d;
+
+    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _sources;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if ((AID)spell.Action.ID is not (AID.GustSlashAOE or AID.RideDownAOE))
+            return;
+        if (!_helpers.Add(caster.InstanceID) || _helpers.Count != 1)
+            return;
+
+        var at = Module.CastFinishAt(spell);
+        if (spell.Action.ID == (uint)AID.GustSlashAOE)
+        {
+            _sources = [new(spell.LocXZ, 35f, at, direction: spell.Rotation, kind: Kind.DirForward, ignoreImmunes: true)];
+        }
+        else
+        {
+            var normal = spell.Rotation + 90f.Degrees();
+            _sources = [
+                new(Arena.Center, 12f, at, Half, normal, Kind.DirForward, ignoreImmunes: true),
+                new(Arena.Center, 12f, at, Half, normal + 180f.Degrees(), Kind.DirForward, ignoreImmunes: true)
+            ];
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if ((AID)spell.Action.ID is AID.GustSlashAOE or AID.RideDownAOE && _helpers.Remove(caster.InstanceID) && _helpers.Count == 0)
+            _sources = [];
+    }
+
+    public override void Update()
+    {
+        if (_sources.Length != 0 && WorldState.CurrentTime > _sources[0].Activation.AddSeconds(0.6d))
+        {
+            _helpers.Clear();
+            _sources = [];
+        }
+    }
+
+    // Keep persistent fire dangerous both before and after the push. Delayed
+    // attacks resolve at the landing point, not the starting position.
+    private List<Components.GenericAOEs.AOEInstance> LandingHazards(int slot, Actor actor)
+    {
+        List<Components.GenericAOEs.AOEInstance> hazards = [];
+        foreach (var component in Module.Components)
+        {
+            if (component is CavalryAOE attack)
+            {
+                foreach (var aoe in attack.Casters)
+                    if (Projects(aoe.Activation))
+                        hazards.Add(aoe);
+            }
+            else if (component is FireShot fire)
+            {
+                foreach (ref readonly var aoe in fire.ActiveAOEs(slot, actor))
+                    if (aoe.Activation <= _sources[0].Activation.AddSeconds(1d))
+                        hazards.Add(aoe);
+            }
+        }
+        return hazards;
+    }
+
+    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos) =>
+        !pos.InCircle(Arena.Center, Arena.Bounds.Radius - 0.5f) || _sources.Length != 0 && LandingHazards(slot, actor).Exists(aoe => aoe.Check(pos));
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_sources.Length == 0)
+            return;
+
+        ref readonly var kb = ref _sources[0];
+        hints.AddForbiddenZone(new KnockbackLanding(Arena.Center, Arena.Bounds.Radius - 0.5f, kb.Direction.ToDirection() * kb.Distance,
+            _sources.Length == 2, LandingHazards(slot, actor)), kb.Activation);
+        BitMask affected = default;
+        foreach (var (i, _) in Raid.WithSlot())
+            affected.Set(i);
+        hints.AddPredictedDamage(affected, kb.Activation);
+    }
+
+    private sealed class KnockbackLanding(WPos center, float radius, WDir displacement, bool sideways, List<Components.GenericAOEs.AOEInstance> hazards) : ShapeDistance
+    {
+        public override bool Contains(in WPos p)
+        {
+            var landing = sideways && (p - center).Dot(displacement) < 0f ? p - displacement : p + displacement;
+            if (!landing.InCircle(center, radius))
+                return true;
+            foreach (var hazard in hazards)
+                if (hazard.Check(landing))
+                    return true;
+            return false;
+        }
+
+        public override float Distance(in WPos p) => Contains(p) ? 0f : 1f;
+    }
+}
 
 sealed class FireShot(BossModule module) : Components.VoidzoneAtCastTarget(module, 6f, (uint)AID.FireShot, GetVoidzones, default)
 {
@@ -76,40 +202,66 @@ sealed class FireShot(BossModule module) : Components.VoidzoneAtCastTarget(modul
     }
 }
 
-sealed class AirborneExplosion(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AirborneExplosion, 10f);
+sealed class AirborneExplosion(BossModule module) : CavalryAOE(module, AID.AirborneExplosion, new AOEShapeCircle(10f));
 sealed class RideDownAOE(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RideDown, new AOEShapeRect(60f, 5f));
 
-// note: there are two casters, probably to avoid 32-target limit - we only want to show one
-// TODO: generalize to reusable component
-sealed class RideDownKnockback(BossModule module) : Components.GenericKnockback(module, (uint)AID.RideDownAOE, 1)
+// Raze hits three times, about 2.1s after the request and 2.04s apart.
+// Two assault craft divide the targets of each wave.
+sealed class CallRaze(BossModule module) : Components.RaidwideCast(module, (uint)AID.CallRaze, "Multi raidwide")
 {
-    private readonly List<Knockback> _sources = [with(2)];
-    private static readonly AOEShapeCone _shape = new(30f, 90f.Degrees());
-
-    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => CollectionsMarshal.AsSpan(_sources);
+    private DateTime _next;
+    private int _remaining;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
+        base.OnCastStarted(caster, spell);
         if (spell.Action.ID == WatchedAction)
         {
-            _sources.Clear();
-            var act = Module.CastFinishAt(spell);
-            // charge always happens through center, so create two sources with origin at center looking orthogonally
-            _sources.Add(new(Arena.Center, 12f, act, _shape, spell.Rotation + 90f.Degrees(), Kind.DirForward, ignoreImmunes: true));
-            _sources.Add(new(Arena.Center, 12f, act, _shape, spell.Rotation - 90f.Degrees(), Kind.DirForward, ignoreImmunes: true));
+            _remaining = 3;
+            _next = Module.CastFinishAt(spell, 2.1d);
         }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
+        base.OnCastFinished(caster, spell);
+        if (spell.Action.ID == WatchedAction && !spell.EventHappened)
+            _remaining = 0;
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
         if (spell.Action.ID == WatchedAction)
         {
-            _sources.Clear();
+            _remaining = 3;
+            _next = WorldState.FutureTime(2.1d);
+        }
+        else if (spell.Action.ID == (uint)AID.Raze && _remaining > 0 && WorldState.FutureTime(0.6d) >= _next)
+        {
+            --_remaining;
+            _next = WorldState.FutureTime(2.04d);
         }
     }
-}
 
-sealed class CallRaze(BossModule module) : Components.RaidwideCast(module, (uint)AID.CallRaze, "Multi raidwide");
+    public override void Update()
+    {
+        if (_remaining > 0 && WorldState.CurrentTime > _next.AddSeconds(0.6d))
+            _remaining = 0;
+    }
+
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (_remaining > 0)
+            hints.Add(Hint);
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_remaining > 0)
+            hints.AddPredictedDamage(AffectedPlayers(), _next);
+    }
+}
 
 // TODO: find out optimal distance, test results so far:
 // - distance ~6.4 (inside hitbox) and 1 vuln stack: 79194 damage
@@ -129,11 +281,10 @@ sealed class CE53HereComesTheCavalryStates : StateMachineBuilder
             .ActivateOnEnter<StormSlash>()
             .ActivateOnEnter<MagitekBurst>()
             .ActivateOnEnter<BurnishedJoust>()
-            .ActivateOnEnter<GustSlash>()
+            .ActivateOnEnter<CavalryKnockback>()
             .ActivateOnEnter<FireShot>()
             .ActivateOnEnter<AirborneExplosion>()
             .ActivateOnEnter<RideDownAOE>()
-            .ActivateOnEnter<RideDownKnockback>()
             .ActivateOnEnter<CallRaze>()
             .ActivateOnEnter<RawSteel>()
             .ActivateOnEnter<CloseQuarters>()

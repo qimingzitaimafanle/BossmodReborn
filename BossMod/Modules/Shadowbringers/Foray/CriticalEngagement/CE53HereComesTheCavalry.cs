@@ -52,7 +52,7 @@ abstract class CavalryAOE(BossModule module, AID aid, AOEShape shape) : Componen
     {
         var kb = Module.FindComponent<CavalryKnockback>();
         foreach (var aoe in Casters)
-            if (kb?.Projects(aoe.Activation) != true)
+            if (kb?.Projects(slot, aoe.Activation) != true)
                 hints.AddForbiddenZone(aoe.ShapeDistance!, aoe.Activation);
     }
 
@@ -60,7 +60,7 @@ abstract class CavalryAOE(BossModule module, AID aid, AOEShape shape) : Componen
     {
         var kb = Module.FindComponent<CavalryKnockback>();
         foreach (var aoe in Casters)
-            if (kb?.Projects(aoe.Activation) != true && aoe.Check(actor.Position))
+            if (kb?.Projects(slot, aoe.Activation) != true && aoe.Check(actor.Position))
             {
                 hints.Add(WarningText);
                 return;
@@ -79,9 +79,24 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
     private readonly HashSet<ulong> _helpers = [];
     private Knockback[] _sources = [];
 
-    public bool Projects(DateTime time) => _sources.Length != 0 && (time - _sources[0].Activation).TotalSeconds is >= 0d and <= 2.8d;
+    private Knockback[] _pendingGust = [];
+    private ulong _recipient;
+    private DateTime _pendingUntil;
+    private DateTime _lastTime;
+    private WPos _lastPosition;
 
-    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _sources;
+    // Arm's Length stopped Ride Down but not its damage. Gust Slash still
+    // displaced a warrior with Inner Strength in the recorded engagement.
+    private bool SideImmune(int slot) => _sources.Length == 2 && (uint)slot < PlayerImmunes.Length && PlayerImmunes[slot].RoleBuffExpire > _sources[0].Activation;
+
+    public bool Projects(int slot, DateTime time) => _sources.Length != 0 && !SideImmune(slot) && (time - _sources[0].Activation).TotalSeconds is >= 0d and <= 2.8d;
+
+    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
+    {
+        if (_sources.Length != 0)
+            return SideImmune(slot) ? [] : _sources;
+        return actor.InstanceID == _recipient ? _pendingGust : [];
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -90,6 +105,7 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
         if (!_helpers.Add(caster.InstanceID) || _helpers.Count != 1)
             return;
 
+        _pendingGust = [];
         var at = Module.CastFinishAt(spell);
         if (spell.Action.ID == (uint)AID.GustSlashAOE)
         {
@@ -102,6 +118,32 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
                 new(Arena.Center, 12f, at, Half, normal, Kind.DirForward, ignoreImmunes: true),
                 new(Arena.Center, 12f, at, Half, normal + 180f.Degrees(), Kind.DirForward, ignoreImmunes: true)
             ];
+        }
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID != (uint)AID.GustSlashAOE || _sources.Length != 1 || !_helpers.Contains(caster.InstanceID) || Raid.Player() is not { } pc)
+            return;
+
+        foreach (var target in spell.Targets)
+        {
+            if (target.ID != pc.InstanceID)
+                continue;
+            foreach (ref readonly var effect in target.Effects.AsSpan())
+            {
+                if (effect.Type != ActionEffectType.Knockback)
+                    continue;
+
+                // The effect was acknowledged well before movement in one
+                // recording. Keep the wall check while the player can walk.
+                _pendingGust = _sources;
+                _recipient = pc.InstanceID;
+                _lastPosition = pc.Position;
+                _lastTime = WorldState.CurrentTime;
+                _pendingUntil = WorldState.FutureTime(6.25d);
+                return;
+            }
         }
     }
 
@@ -118,6 +160,23 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
             _helpers.Clear();
             _sources = [];
         }
+
+        if (_pendingGust.Length == 0)
+            return;
+        if (WorldState.CurrentTime >= _pendingUntil || Raid.Player() is not { IsDeadOrDestroyed: false } pc || pc.InstanceID != _recipient)
+        {
+            _pendingGust = [];
+            return;
+        }
+
+        // Gust Slash moves at 70y/s. Drop the projection on the first
+        // fast step in its direction, so we don't predict a second push.
+        var forward = (pc.Position - _lastPosition).Dot(_pendingGust[0].Direction.ToDirection());
+        var elapsed = (float)(WorldState.CurrentTime - _lastTime).TotalSeconds;
+        if (forward > Math.Clamp(18f * elapsed, 0.5f, 10f))
+            _pendingGust = [];
+        _lastPosition = pc.Position;
+        _lastTime = WorldState.CurrentTime;
     }
 
     // Keep persistent fire dangerous both before and after the push. Delayed
@@ -130,7 +189,7 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
             if (component is CavalryAOE attack)
             {
                 foreach (var aoe in attack.Casters)
-                    if (Projects(aoe.Activation))
+                    if (Projects(slot, aoe.Activation))
                         hazards.Add(aoe);
             }
             else if (component is FireShot fire)
@@ -148,16 +207,20 @@ sealed class CavalryKnockback(BossModule module) : Components.GenericKnockback(m
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        var sources = ActiveKnockbacks(slot, actor);
+        if (!sources.IsEmpty)
+        {
+            ref readonly var push = ref sources[0];
+            hints.AddForbiddenZone(new KnockbackLanding(Arena.Center, Arena.Bounds.Radius - 0.5f, push.Direction.ToDirection() * push.Distance,
+                sources.Length == 2, _sources.Length == 0 ? [] : LandingHazards(slot, actor)), push.Activation);
+        }
+
         if (_sources.Length == 0)
             return;
-
-        ref readonly var kb = ref _sources[0];
-        hints.AddForbiddenZone(new KnockbackLanding(Arena.Center, Arena.Bounds.Radius - 0.5f, kb.Direction.ToDirection() * kb.Distance,
-            _sources.Length == 2, LandingHazards(slot, actor)), kb.Activation);
         BitMask affected = default;
         foreach (var (i, _) in Raid.WithSlot())
             affected.Set(i);
-        hints.AddPredictedDamage(affected, kb.Activation);
+        hints.AddPredictedDamage(affected, _sources[0].Activation);
     }
 
     private sealed class KnockbackLanding(WPos center, float radius, WDir displacement, bool sideways, List<Components.GenericAOEs.AOEInstance> hazards) : ShapeDistance
@@ -270,7 +333,7 @@ sealed class CallRaze(BossModule module) : Components.RaidwideCast(module, (uint
 sealed class RawSteel(BossModule module) : Components.BaitAwayChargeTether(module, 2f, 5f, (uint)AID.RawSteel, (uint)AID.RawSteel, minimumDistance: 15f);
 sealed class CloseQuarters(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CloseQuartersAOE, 15f);
 sealed class FarAfield(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FarAfieldAOE, new AOEShapeDonut(10f, 30f));
-sealed class CallControlledBurn(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.CallControlledBurnAOE, 6f);
+sealed class CallControlledBurn(BossModule module) : ZadnorSpread(module, (uint)AID.CallControlledBurnAOE, 6f);
 sealed class MagitekBlaster(BossModule module) : Components.StackWithCastTargets(module, (uint)AID.MagitekBlaster, 8f);
 
 sealed class CE53HereComesTheCavalryStates : StateMachineBuilder

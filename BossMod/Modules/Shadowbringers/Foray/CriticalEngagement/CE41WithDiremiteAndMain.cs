@@ -103,31 +103,32 @@ class AetherialStingers(BossModule module) : Components.CastLineOfSightAOE(modul
 
 class Subduction(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Subduction, 8f);
 
-class Earthbreaker(BossModule module) : Components.ConcentricAOEs(module, _shapes)
+class Earthbreaker(BossModule module) : Components.GenericAOEs(module)
 {
     private static readonly AOEShape[] _shapes = [new AOEShapeCircle(10f), new AOEShapeDonut(10f, 20f), new AOEShapeDonut(20f, 30f)];
+    private readonly List<AOEInstance> _rings = [with(3)];
+
+    // Each helper starts casting before the previous ring goes off. Only the
+    // earliest ring is dangerous now, but the last interval is not a fixed 2s.
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+        => _rings.Count == 0 ? [] : CollectionsMarshal.AsSpan(_rings)[..1];
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID == (uint)AID.EarthbreakerAOE1)
-        {
-            AddSequence(spell.LocXZ, Module.CastFinishAt(spell));
-        }
+        if (spell.Action.ID is < (uint)AID.EarthbreakerAOE1 or > (uint)AID.EarthbreakerAOE3)
+            return;
+        var pos = spell.LocXZ;
+        var shape = _shapes[spell.Action.ID - (uint)AID.EarthbreakerAOE1];
+        _rings.Add(new(shape, pos, activation: Module.CastFinishAt(spell), actorID: caster.InstanceID, shapeDistance: shape.Distance(pos, default)));
+        _rings.Sort(static (a, b) => a.Activation.CompareTo(b.Activation));
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        if (Sequences.Count != 0)
-        {
-            var order = spell.Action.ID switch
-            {
-                (uint)AID.EarthbreakerAOE1 => 0,
-                (uint)AID.EarthbreakerAOE2 => 1,
-                (uint)AID.EarthbreakerAOE3 => 2,
-                _ => -1
-            };
-            AdvanceSequence(order, spell.LocXZ, WorldState.FutureTime(2d));
-        }
+        if (spell.Action.ID is >= (uint)AID.EarthbreakerAOE1 and <= (uint)AID.EarthbreakerAOE3)
+            for (var i = _rings.Count - 1; i >= 0; --i)
+                if (_rings[i].ActorID == caster.InstanceID)
+                    _rings.RemoveAt(i);
     }
 }
 
@@ -187,23 +188,76 @@ class Shardstrike(BossModule module) : Components.SpreadFromCastTargets(module, 
 
 class Hailfire(BossModule module) : Components.GenericBaitAway(module)
 {
-    private readonly AOEShapeRect rect = new(40f, 2f);
+    private static readonly AOEShapeRect _rect = new(40f, 2f);
+    private readonly Actor?[] _targets = new Actor?[4];
+    private int _next;
+    private DateTime _activation;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.Hailfire)
+        {
+            _activation = Module.CastFinishAt(spell, 0.25d);
+            RebuildBaits();
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.Hailfire && !spell.EventHappened)
+            ResetShots();
+    }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (CurrentBaits.Count != 0 && spell.Action.ID == (uint)AID.HailfireAOE)
+        if (spell.Action.ID == (uint)AID.Hailfire)
+            _activation = WorldState.FutureTime(0.25d);
+        else if (spell.Action.ID == (uint)AID.HailfireAOE && _activation != default)
         {
-            CurrentBaits.RemoveAt(0);
+            if (++_next == _targets.Length)
+            {
+                ResetShots();
+                return;
+            }
+            _activation = WorldState.FutureTime(2.2d);
         }
+        else
+            return;
+        RebuildBaits();
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
-        if (iconID is >= (uint)IconID.Hailfire1 and <= (uint)IconID.Hailfire4)
-        {
-            CurrentBaits.Add(new(Module.PrimaryActor, actor, rect, WorldState.FutureTime(8.2d + (iconID - (uint)IconID.Hailfire1) * 2.1d)));
-            CurrentBaits.Sort(static (a, b) => a.Activation.CompareTo(b.Activation));
-        }
+        if (iconID is < (uint)IconID.Hailfire1 or > (uint)IconID.Hailfire4)
+            return;
+        _targets[iconID - (uint)IconID.Hailfire1] = actor;
+        if (_activation == default)
+            _activation = WorldState.FutureTime(8.3d);
+        RebuildBaits();
+    }
+
+    public override void Update()
+    {
+        if (_activation != default && WorldState.CurrentTime > _activation.AddSeconds(1d))
+            ResetShots();
+    }
+
+    // Icons can arrive out of order. Advance by shot number even when an icon
+    // is missing, and time the remaining shots from the last actual hit.
+    private void RebuildBaits()
+    {
+        CurrentBaits.Clear();
+        for (var i = _next; i < _targets.Length; ++i)
+            if (_targets[i] is { } target)
+                CurrentBaits.Add(new(Module.PrimaryActor, target, _rect, _activation.AddSeconds((i - _next) * 2.2d)));
+    }
+
+    private void ResetShots()
+    {
+        CurrentBaits.Clear();
+        Array.Clear(_targets);
+        _activation = default;
+        _next = 0;
     }
 }
 

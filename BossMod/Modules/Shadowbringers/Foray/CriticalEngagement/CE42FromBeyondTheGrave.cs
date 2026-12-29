@@ -56,6 +56,7 @@ public enum AID : uint
 
 public enum SID : uint
 {
+    Doom = 1970,
     ForwardMarch = 2161, // Boss->player, extra=0x0
     AboutFace = 2162, // Boss->player, extra=0x0
     LeftFace = 2163, // Boss->player, extra=0x0
@@ -93,21 +94,100 @@ class Blight(BossModule module) : Components.RaidwideCast(module, (uint)AID.Blig
 
 class GallowsMarch(BossModule module) : Components.StatusDrivenForcedMarch(module, 3f, (uint)SID.ForwardMarch, (uint)SID.AboutFace, (uint)SID.LeftFace, (uint)SID.RightFace)
 {
-    private readonly PurifyingLight _aoe = module.FindComponent<PurifyingLight>()!;
+    private readonly PurifyingLight _light = module.FindComponent<PurifyingLight>()!;
+    private const float LaunchRadius = 10f;
 
-    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
+    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos) => base.DestinationUnsafe(slot, actor, pos)
+        || _light.Current is { } light && !light.Check(pos);
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        var aoes = _aoe.ActiveAOEs(slot, actor);
-        var len = aoes.Length;
-        for (var i = 0; i < len; ++i)
+        if (_light.Current is { } light && State.TryGetValue(actor.InstanceID, out var state) && state.PendingMoves.Count > 0 && actor.Position.InCircle(light.Origin, LaunchRadius))
         {
-            ref readonly var aoe = ref aoes[i];
-            if (!aoe.Check(pos))
+            hints.Add("Move out before forced march!");
+            return;
+        }
+        base.AddHints(slot, actor, hints);
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (_light.Current is { } light && State.TryGetValue(pc.InstanceID, out var state) && state.PendingMoves.Count > 0)
+        {
+            Arena.ZoneCircleOutline(light.Origin, LaunchRadius, Colors.Danger);
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (actor.IsDead || _light.Current is not { } light)
+        {
+            return;
+        }
+
+        State.TryGetValue(actor.InstanceID, out var state);
+        if (state != null && state.ForcedEnd > WorldState.CurrentTime)
+        {
+            return;
+        }
+        if (state == null || state.PendingMoves.Count == 0)
+        {
+            // There is a short gap between losing the direction and gaining Forced March.
+            if (light.Activation <= WorldState.FutureTime(1.2d) && actor.FindStatus((uint)SID.Doom) != null)
             {
-                return true;
+                hints.AddForbiddenZone(new SDInvertedCircle(light.Origin, PurifyingLight.Radius - 0.5f), light.Activation);
+            }
+            return;
+        }
+
+        // An 18y march launched near the middle overshoots the 12y cleanse, even facing inward.
+        var move = state.PendingMoves[0];
+        hints.AddForbiddenZone(new SDInvertedDonut(light.Origin, LaunchRadius, 24f), move.activation.AddSeconds(-1d));
+        var distance = MovementSpeed * move.duration;
+        var inward = light.Origin - actor.Position;
+        if (inward.LengthSq() < 0.01f)
+        {
+            return;
+        }
+
+        var direction = Angle.FromDirection(inward);
+        var halfWidth = 8f.Degrees();
+        if (Math.Abs(inward.Length() - distance) < PurifyingLight.Radius - 1f)
+        {
+            var arcs = new ArcList(actor.Position, distance);
+            arcs.ForbidInverseCircle(light.Origin, PurifyingLight.Radius - 1f);
+            foreach (var sphere in Module.Enemies((uint)OID.ShockSphere))
+            {
+                // If the tangent lies within the march, exclude paths through the sphere, too.
+                var offset = sphere.Position - actor.Position;
+                var d = offset.Length();
+                const float radius = ShockSphere.Radius + 0.2f;
+                if (d > radius && d * d < distance * distance + radius * radius)
+                {
+                    arcs.ForbidArcByLength(Angle.FromDirection(offset), Angle.Asin(radius / d));
+                }
+                else if (d > radius)
+                {
+                    arcs.ForbidCircle(sphere.Position, radius);
+                }
+            }
+
+            // Prefer the widest clear path. If all paths cross a sphere, prioritize cleansing Doom.
+            var widest = 6f.Degrees();
+            foreach (var (min, max) in arcs.Allowed(1f.Degrees()))
+            {
+                var width = max - min;
+                if (width.Rad > widest.Rad)
+                {
+                    widest = width;
+                    direction = (min + max) * 0.5f;
+                    halfWidth = width * 0.5f;
+                }
             }
         }
-        return false;
+
+        hints.ForbiddenDirections.Add(((direction - move.dir + 180f.Degrees()).Normalized(), 180f.Degrees() - halfWidth, move.activation.AddSeconds(-0.2d)));
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
@@ -119,8 +199,9 @@ class GallowsMarch(BossModule module) : Components.StatusDrivenForcedMarch(modul
     }
 }
 
-class ShockSphere(BossModule module) : Components.Voidzone(module, 7f, GetSpheres)
+class ShockSphere(BossModule module) : Components.Voidzone(module, ShockSphere.Radius, GetSpheres)
 {
+    public const float Radius = 7f;
     private static List<Actor> GetSpheres(BossModule module) => module.Enemies((uint)OID.ShockSphere);
 }
 
@@ -218,12 +299,45 @@ class EntropicFlame(BossModule module) : Components.SimpleAOEs(module, (uint)AID
 class DarkFlare(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DarkFlare, 8f);
 class SoulSacrifice(BossModule module) : Components.CastInterruptHint(module, (uint)AID.SoulSacrifice, showNameInHint: true); // WarWraith sacrifices itself to give boss a damage buff
 
-class PurifyingLight : Components.SimpleAOEs
+class PurifyingLight(BossModule module) : Components.GenericAOEs(module)
 {
-    public PurifyingLight(BossModule module) : base(module, (uint)AID.PurifyingLight, 12f)
+    public const float Radius = 12f;
+    private static readonly AOEShapeCircle circle = new(Radius);
+    private AOEInstance[] _aoes = [];
+    public AOEInstance? Current => _aoes.Length > 0 ? _aoes[0] : null;
+
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoes;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        Color = Colors.SafeFromAOE;
-        Risky = false;
+        if (spell.Action.ID == (uint)AID.PurifyingLight)
+        {
+            _aoes = [new(circle, spell.LocXZ, activation: Module.CastFinishAt(spell, 0.05d), color: Colors.SafeFromAOE, risky: false, actorID: caster.InstanceID)];
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.PurifyingLight && !spell.EventHappened && Current?.ActorID == caster.InstanceID)
+        {
+            _aoes = [];
+        }
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == (uint)AID.PurifyingLightAOE)
+        {
+            _aoes = [];
+        }
+    }
+
+    public override void Update()
+    {
+        if (Current is { } light && light.Activation.AddSeconds(0.5d) < WorldState.CurrentTime)
+        {
+            _aoes = [];
+        }
     }
 }
 

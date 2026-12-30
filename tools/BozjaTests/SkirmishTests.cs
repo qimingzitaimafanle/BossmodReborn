@@ -92,4 +92,37 @@ static class SkirmishTests
         f.Stop(f.Boss);
         f.Empty();
     }
+
+    public static void Lyuba()
+    {
+        WPos center = new(-345.09f, -552.77f);
+        using var f = new Fight(0x33CA, 1734, 1734, center, 975, 778);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == f.Boss, "No Clarricie on late arrival");
+        var trainer = f.Spawn(0x339A, 1734);
+        f.World.Execute(new ActorState.OpAlly(trainer.InstanceID, true));
+        f.World.Execute(new ActorState.OpTargetable(trainer.InstanceID, false));
+        f.Cast(f.Boss, 24834, 6, 90);
+        var cone = f.Areas().Single();
+        Check(f.ActiveCount == 1 && f.Hints().ForbiddenZones.Count == 1 && cone.Check(center + 119.Degrees().ToDirection() * 59f)
+            && !cone.Check(center + 121.Degrees().ToDirection() * 10f), "Friendly trainer or wrong pull angle");
+        f.Stop(f.Boss);
+        f.Cast(f.Boss, 24855, 4, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 20 }, "Stomp after pull");
+        f.Stop(f.Boss);
+        foreach (var distance in new[] { 3f, 14f, 23f })
+        {
+            f.Cast(f.Boss, 25027, 4, -90, center + new WDir(distance, 0));
+            var zone = f.Hints().ForbiddenZones.Single().Item1;
+            Check(zone.Contains(center + new WDir(distance - 0.2f, 9.8f)) && !zone.Contains(center + new WDir(distance + 0.2f, 0))
+                && !zone.Contains(center + new WDir(1f, 10.2f)), "Charge must stop at its ground target");
+            f.Strike(25027, 90);
+            f.Empty();
+            f.Stop(f.Boss);
+        }
+        f.Cast(f.Spawn(0x33CA, 1741), 25027, 4, 90, center + new WDir(10, 0));
+        f.Empty();
+        f.World.Execute(new ActorState.OpCombat(f.Boss.InstanceID, false));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Kept Lyuba after combat");
+    }
 }

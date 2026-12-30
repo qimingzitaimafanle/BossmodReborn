@@ -31,7 +31,8 @@ static void Run()
         ("Cacus death during windup, live fire cast and late entry", Handoff),
         ("FATE identity, range, return and reset", Reset),
         ("1735 meteor falloff, overlapping birds, handoff and exit", SkirmishTests.Daguza),
-        ("1741 mana lines, ring safe pocket, Puncture and late Cataclysm", SkirmishTests.LovroRematch)
+        ("1741 mana lines, ring safe pocket, Puncture and late Cataclysm", SkirmishTests.LovroRematch),
+        ("1734 late Lyuba pull, suction cone, stomp and charge distance", SkirmishTests.Lyuba)
     ];
     foreach (var test in tests)
     {

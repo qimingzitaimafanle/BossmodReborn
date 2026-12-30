@@ -976,4 +976,35 @@ static class SkirmishTests
         f.Strike(21555, 120);
         f.Empty();
     }
+
+    public static void DaguzaGolemPatrol()
+    {
+        WPos center = new(-56.2f, -245.4f);
+        using var f = new Fight(0x3339, 1735, 1735, center, 975, 778);
+        var a = f.Spawn(0x32AA, 0);
+        var b = f.Spawn(0x32AA, 0);
+        var stray = f.Spawn(0x32AA, 1736);
+        f.Move(a, center + new WDir(12, 5));
+        f.Move(b, center + new WDir(10, 4));
+        f.Cast(a, 24444, 3, 0, center + new WDir(0, 15));
+        f.Cast(stray, 24444, 3, 0, center);
+        Check(f.Areas().Single().Check(center + new WDir(0, 20.9f)) && !f.Areas().Single().Check(center + new WDir(0, 21.1f)), "Golem ground blast");
+        f.Stop(a);
+        f.Empty();
+        f.Cast(a, 24565, 3, 0);
+        f.Step(1.24f);
+        f.Cast(b, 24565, 3, 0);
+        f.Step(0.98f);
+        f.World.Execute(new ActorState.OpDead(f.Boss.InstanceID, true));
+        f.Step(0.01f);
+        Check(f.ActiveCount == 1 && f.Module.GetDefaultTarget(0) == null && f.Areas().Length == 2
+            && f.Hints().ForbiddenZones.Count == 2, "Lost golem casts on the last chocobo's death");
+        f.Step(0.76f);
+        f.Stop(a);
+        Check(f.Areas().Single().ActorID == b.InstanceID && f.Areas().Single().Shape is AOEShapeCircle { Radius: 7 },
+            "Cleared both slams at the first resolution");
+        f.Stop(b);
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Golem patrol kept the module alive");
+    }
 }

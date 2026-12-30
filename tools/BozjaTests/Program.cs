@@ -47,7 +47,8 @@ static void Run()
         ("1600 helper locations, untargetable caster, simultaneous lanes, pack death and overlapping patrols", SkirmishTests.MageCorpsAmbush),
         ("1628 Grand Sword geometry, pack handoff, ally filtering and early despawn", SkirmishTests.SiciniusExperiment),
         ("1598 swarm priority, protected and idle units, death, patrol cast and FATE switch", SkirmishTests.UnmannedMagitek),
-        ("1737 early rain, opposite tsunami casts, three pulses, cancellation and Dark Holy", SkirmishTests.ARelicUnleashed)
+        ("1737 early rain, opposite tsunami casts, three pulses, cancellation and Dark Holy", SkirmishTests.ARelicUnleashed),
+        ("1601 escort, ground lasers, dead members and unrelated field enemies", SkirmishTests.MoreMachineNowThanMan)
     ];
     foreach (var test in tests)
     {

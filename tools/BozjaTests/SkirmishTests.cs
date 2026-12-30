@@ -871,4 +871,32 @@ static class SkirmishTests
             f.Empty();
         }
     }
+
+    public static void MoreMachineNowThanMan()
+    {
+        WPos center = new(443.6f, 814.9f);
+        using var f = new Fight(0x2F72, 1601, 1601, center);
+        var escort = f.Spawn(0x2F72, 1601);
+        f.Engage(escort);
+        f.Cast(escort, 21251, 3, 0, center + new WDir(-8, 0));
+        var gamma = f.Spawn(0x2F73, 1601);
+        f.Engage(gamma);
+        f.Cast(gamma, 21336, 2.5f, 0, center + new WDir(8, 0));
+        var stray = f.Spawn(0x2E56, 0);
+        f.Cast(stray, 21251, 3, 0, center);
+        var zones = f.Hints().ForbiddenZones;
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == gamma && f.Areas().Length == 2 && zones.Count == 2 &&
+            zones.All(z => !z.Item1.Contains(center)), "Unrelated laser in the skirmish");
+        Check(zones.Any(z => z.Item1.Contains(center + new WDir(12, 0))) && !zones.Any(z => z.Item1.Contains(center + new WDir(14, 0))), "Laser edge");
+        f.Stop(gamma);
+        f.World.Execute(new ActorState.OpDead(gamma.InstanceID, true));
+        f.World.Execute(new ActorState.OpDead(f.Boss.InstanceID, true));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 1 && f.Module.GetDefaultTarget(0) == escort && f.Areas().Single().Check(center + new WDir(-9, 0)), "No surviving escort");
+        f.Stop(escort);
+        f.Empty();
+        f.World.Execute(new ActorState.OpCombat(escort.InstanceID, false));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Stale escort");
+    }
 }

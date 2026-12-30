@@ -27,7 +27,8 @@ public enum AID : uint
     SalvoFront = 23808,
     SalvoFrontRepeat = 23809,
     SalvoRear = 23810,
-    SalvoRearRepeat = 23811
+    SalvoRearRepeat = 23811,
+    SatelliteLaser = 23813
 }
 
 sealed class TerminusEst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TerminusEst, new AOEShapeRect(50f, 4f));
@@ -36,6 +37,26 @@ sealed class TerminusEstLong(BossModule module) : Components.SimpleAOEs(module, 
 sealed class CubicRay(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CubicRay, new AOEShapeRect(20f, 10f));
 sealed class Napalm(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Napalm, 8f);
 sealed class HighPowerLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HighPowerLaser, new AOEShapeRect(60f, 3f));
+
+// Find Target (23812) is only the visual. Each edge helper owns one cast.
+sealed class SatelliteLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.SatelliteLaser, 6f)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster is { OID: (uint)OID.Helper, IsAlly: false } && !spell.EventHappened
+            && spell.LocXZ.InSquare(Module.Center, 20.1f))
+            base.OnCastStarted(caster, spell);
+    }
+
+    public override void Update()
+    {
+        for (var i = Casters.Count - 1; i >= 0; --i)
+            if (WorldState.CurrentTime > Casters[i].Activation.AddSeconds(0.6d)
+                || WorldState.Actors.Find(Casters[i].ActorID) is not
+                    { IsDeadOrDestroyed: false, CastInfo: { Action.ID: (uint)AID.SatelliteLaser, EventHappened: false } })
+                Casters.RemoveAt(i);
+    }
+}
 
 sealed class ElectromagneticField(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.ElectromagneticField, (uint)AID.ElectromagneticFieldAOE, 1.3d)
 {
@@ -195,6 +216,7 @@ sealed class CE61MagitekPlatoonStates : StateMachineBuilder
             .ActivateOnEnter<Napalm>()
             .ActivateOnEnter<Barrage>()
             .ActivateOnEnter<HighPowerLaser>()
+            .ActivateOnEnter<SatelliteLaser>()
             .ActivateOnEnter<ElectromagneticField>()
             .Raw.Update = () => module.PrimaryActor.IsDestroyed;
     }

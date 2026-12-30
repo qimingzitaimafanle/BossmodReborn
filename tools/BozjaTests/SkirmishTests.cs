@@ -548,4 +548,47 @@ static class SkirmishTests
         f.Stop(second);
         f.Empty();
     }
+
+    public static void MagitekSatelliteLasers()
+    {
+        WPos center = new(-310, -422);
+        using var f = new Fight(0x1EB178, 0, 0, center, 975, 778);
+        var sat = f.Spawn(0x31BD, 0);
+        f.Engage(sat);
+        f.Move(f.Player, center + new WDir(7.863f, -0.662f));
+        var sources = new[] { sat, f.Spawn(0x31BD, 0), f.Spawn(0x31BD, 0) };
+        WDir[] offsets = [new(10, -20), new(-10, 0), new(0, -10)];
+        for (var i = 0; i < 3; ++i)
+        {
+            f.World.Execute(new ActorState.OpTargetable(sources[i].InstanceID, false));
+            f.Cast(sources[i], 23799, 6, 0, center + offsets[i]);
+        }
+        var hints = f.Hints();
+        hints.Normalize();
+        var nav = NavigationDecision.Build(new(), f.World.CurrentTime, hints, f.Player);
+        Check(f.Player.TargetID == 0 && hints.ForbiddenZones.Count == 3 && nav.Destination is WPos safe
+            && nav.TimeToGoal < 6 && f.Areas().All(a => !a.Check(safe)), "No targetless route out of the first satellite wave");
+        foreach (var source in sources)
+            f.Stop(source);
+        f.Empty();
+        var boss = f.Spawn(0x31BF, 0);
+        f.Engage(boss);
+        f.Cast(boss, 23812, 4, 0);
+        f.Empty();
+        WDir[] edges = [new(20.03f, 8), new(-20, 16), new(-20, -16), new(20, -8), new(-20, 0)];
+        var helpers = edges.Select(_ => f.Spawn(0x233C, 0)).ToArray();
+        for (var i = 0; i < helpers.Length; ++i)
+            f.Cast(helpers[i], 23813, 6, 0, center + edges[i]);
+        f.Cast(f.Spawn(0x233C, 0), 23813, 6, 0, center + new WDir(39, 0));
+        Check(f.Areas().Length == 5 && f.Hints().ForbiddenZones.Count == 5 && f.Areas().All(a => a.Shape is AOEShapeCircle { Radius: 6 })
+            && f.Areas().All(a => !a.Check(center)), "Incorrect satellite laser footprint");
+        f.Stop(boss);
+        f.Stop(helpers[2]);
+        Check(f.Areas().Length == 4, "Aborting a single laser cleared the other edges");
+        f.World.Execute(new ActorState.OpDead(boss.InstanceID, true));
+        foreach (var helper in helpers)
+            if (helper.CastInfo != null)
+                f.Stop(helper);
+        f.Empty();
+    }
 }

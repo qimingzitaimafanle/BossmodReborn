@@ -459,4 +459,48 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Overlapping Pagaga skirmish");
     }
+
+    public static void MageCorpsCounterattack()
+    {
+        WPos center = new(-56.2f, -245.4f);
+        using var f = new Fight(0x3334, 1738, 1738, center, 975, 778);
+        int Warnings()
+        {
+            BossComponent.TextHints hints = [];
+            foreach (var component in f.Module.Components)
+                component.AddHints(0, f.Player, hints);
+            return hints.Count;
+        }
+
+        f.World.Execute(new ActorState.OpCastInfo(f.Boss.InstanceID, new()
+        {
+            Action = new(ActionType.Spell, 21173),
+            TargetID = f.Player.InstanceID,
+            Location = center.ToVec3(),
+            TotalTime = 5 - ActorCastInfo.NPCFinishDelay
+        }));
+        f.Step(0.1f);
+        Check(Warnings() == 1, "Mark target not warned");
+        f.Empty();
+        f.Stop(f.Boss);
+        f.World.Execute(new ActorState.OpStatus(f.Player.InstanceID, 0, new(2645, 0, f.World.FutureTime(11), f.Boss.InstanceID)));
+        Check(Warnings() == 1, "Lost warning after the mark");
+        foreach (var id in new uint[] { 21171, 21171, 21171, 21169 })
+        {
+            var locked = f.Player.Position;
+            f.Cast(f.Boss, id, id == 21171 ? 2 : 4, 0, locked);
+            f.Move(f.Player, locked + new WDir(11, 0));
+            var area = f.Areas().Single();
+            Check(area.Check(locked) && !area.Check(f.Player.Position) && area.Check(locked + new WDir(8, 0)) == (id == 21169)
+                && f.Hints().ForbiddenZones.Count == 1, "Ground cast followed the player or lost the final larger circle");
+            f.Stop(f.Boss);
+            f.Empty();
+        }
+        f.World.Execute(new ActorState.OpStatus(f.Player.InstanceID, 0, default));
+        Check(Warnings() == 0, "Stale mark");
+        f.Cast(f.Boss, 24764, 3, 90);
+        Check(f.Areas().Single().Check(center + new WDir(6, 0)) && !f.Areas().Single().Check(center + new WDir(-6, 0)), "Double Smash");
+        f.Stop(f.Boss);
+        f.Empty();
+    }
 }

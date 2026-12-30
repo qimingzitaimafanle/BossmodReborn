@@ -43,7 +43,8 @@ static void Run()
         ("1738 prey, successive ground targets, final radius and cleanup", SkirmishTests.MageCorpsCounterattack),
         ("1721 late arrival, concurrent air support and Slasher handoff", SkirmishTests.MagitekReconnaissance),
         ("CE61 satellite laser at both edges, cancellation, helper cleanup and targetless navigation", SkirmishTests.MagitekSatelliteLasers),
-        ("CE64 missile timing and order, changing targets, six pulses, cancellation and cleanup", SkirmishTests.FeelingTheBurn)
+        ("CE64 missile timing and order, changing targets, six pulses, cancellation and cleanup", SkirmishTests.FeelingTheBurn),
+        ("1600 helper locations, untargetable caster, simultaneous lanes, pack death and overlapping patrols", SkirmishTests.MageCorpsAmbush)
     ];
     foreach (var test in tests)
     {

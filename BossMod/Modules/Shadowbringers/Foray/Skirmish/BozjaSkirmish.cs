@@ -69,6 +69,8 @@ abstract class BozjaSkirmishStates(BossModule module) : StateMachineBuilder(modu
         var phase = SimplePhase(0, id => SimpleState(id, 10000f, "Skirmish"), "Skirmish");
         if (Module.Info is { GroupID: 778, NameID: >= 1733 and <= 1742 })
             phase.WithNorthernPatrols();
+        else if (Module.Info is { GroupID: 735 })
+            phase.WithSouthernPatrols();
         return phase;
     }
 }
@@ -136,7 +138,13 @@ sealed class PatrolFlame(BossModule module) : PatrolAOE(module, 0x32A0, 24437, n
 sealed class PatrolSmash(BossModule module) : PatrolAOE(module, 0x32A4, 24439, new AOEShapeRect(5f, 1.5f), 6f);
 sealed class PatrolStomp(BossModule module) : PatrolAOE(module, 0x329A, 24432, new AOEShapeCircle(6f), 6f);
 
-static class ZadnorPatrols
+sealed class PatrolHand(BossModule module) : PatrolAOE(module, 0x2E1C, 21241, new AOEShapeCone(8f, 60f.Degrees()), 8f);
+sealed class PatrolCannonShot(BossModule module) : PatrolAOE(module, 0x2E19, 21243, new AOEShapeCircle(12f), 12f);
+sealed class PatrolNapalm(BossModule module) : PatrolAOE(module, 0x2E3F, 21246, new AOEShapeCircle(5f), 5f);
+sealed class PatrolDeathSpin(BossModule module) : PatrolAOE(module, 0x2E4E, 21247, new AOEShapeCircle(8f), 8f);
+sealed class PatrolDark(BossModule module) : PatrolAOE(module, 0x2E28, 21167, new AOEShapeCircle(5f), 5f);
+
+static class SkirmishPatrols
 {
     public static StateMachineBuilder.Phase WithNorthernPatrols(this StateMachineBuilder.Phase phase) => phase
         .ActivateOnEnter<PatrolNeedles>()
@@ -145,4 +153,11 @@ static class ZadnorPatrols
         .ActivateOnEnter<PatrolFlame>()
         .ActivateOnEnter<PatrolSmash>()
         .ActivateOnEnter<PatrolStomp>();
+
+    public static StateMachineBuilder.Phase WithSouthernPatrols(this StateMachineBuilder.Phase phase) => phase
+        .ActivateOnEnter<PatrolHand>()
+        .ActivateOnEnter<PatrolCannonShot>()
+        .ActivateOnEnter<PatrolNapalm>()
+        .ActivateOnEnter<PatrolDeathSpin>()
+        .ActivateOnEnter<PatrolDark>();
 }

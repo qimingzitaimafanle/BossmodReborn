@@ -82,6 +82,7 @@ sealed class RedCometStates : StateMachineBuilder
     public RedCometStates(BossModule module) : base(module)
     {
         TrivialPhase()
+            .WithSouthernPatrols()
             .ActivateOnEnter<ChocoMeteor>()
             .ActivateOnEnter<ChocoComet>()
             .ActivateOnEnter<Lunge>()

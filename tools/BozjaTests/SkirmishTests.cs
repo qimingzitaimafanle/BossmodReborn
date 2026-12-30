@@ -402,6 +402,11 @@ static class SkirmishTests
         hints.Normalize();
         var nav = NavigationDecision.Build(new(), f.World.CurrentTime, hints, f.Player);
         Check(nav.Destination != null && nav.TimeToGoal < 12, "Cannot leave the meteor in time");
+        var patrol = f.Spawn(0x2E3F, 0);
+        f.Cast(patrol, 21246, 3, 0, f.Player.Position);
+        Check(f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2, "Lost Napalm after the FATE ended");
+        f.Stop(patrol);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 60 }, "Interrupted the meteor instead of Napalm");
         f.Move(f.Player, center + new WDir(-61, 0));
         f.Step(9);
         Check(f.ActiveCount == 1 && !f.Areas().Single().Check(f.Player.Position), "Lost meteor outside the old boundary");
@@ -695,5 +700,55 @@ static class SkirmishTests
         Check(f.Areas().Single().Shape is AOEShapeRect { HalfWidth: 3 }, "Boss cannon used the escort width");
         f.Stop(f.Boss);
         f.Empty();
+    }
+
+    public static void MageCorpsAmbush()
+    {
+        WPos center = new(273.6f, 729.9f);
+        using var f = new Fight(0x2E9D, 1600, 1600, center);
+        var caster = f.Spawn(0x2EA0, 1600);
+        f.World.Execute(new ActorState.OpTargetable(caster.InstanceID, false));
+        f.Engage(caster);
+        var flames = new[] { f.Spawn(0x2EA1, 1600), f.Spawn(0x2EA1, 1600), f.Spawn(0x2EA1, 1600) };
+        for (var i = 0; i < flames.Length; ++i)
+        {
+            f.World.Execute(new ActorState.OpTargetable(flames[i].InstanceID, false));
+            f.Cast(flames[i], 20927, 3, 60 * (i - 1));
+        }
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == f.Boss && f.Hints().ForbiddenZones.Count == 3, "Missing flame lanes");
+        f.World.Execute(new ActorState.OpDead(f.Boss.InstanceID, true));
+        f.Step(1.2f);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == caster && f.Module.GetDefaultTarget(0) == null
+            && f.Areas().Length == 3 && f.Areas().Count(a => a.Check(center + new WDir(3.9f, 43))) == 1
+            && !f.Areas().Any(a => a.Check(center + new WDir(4.1f, 43))), "Lost the last volley or selected an untargetable caster");
+        foreach (var helper in flames)
+            f.Stop(helper);
+        f.Empty();
+        var familiar = f.Spawn(0x2F70, 1600);
+        f.Engage(familiar);
+        f.Cast(familiar, 21328, 3, 0);
+        f.Cast(flames[0], 20930, 3, 0, center + new WDir(16, 0));
+        f.Cast(flames[1], 20931, 4, 0);
+        f.Cast(f.Spawn(0x2EA1, 1605), 20931, 4, 0);
+        Check(f.Areas().Select(a => ((AOEShapeCircle)a.Shape).Radius).Order().SequenceEqual(new float[] { 5, 8, 10 })
+            && f.Areas().Single(a => a.ActorID == flames[0].InstanceID).Check(center + new WDir(22, 0)), "Wrong flame helpers");
+        f.Stop(familiar);
+        f.Stop(flames[0]);
+        f.Stop(flames[1]);
+        f.Empty();
+        var patrol = f.Spawn(0x2E19, 0);
+        f.Cast(patrol, 21243, 3, 0, center + new WDir(65, 0));
+        f.Empty();
+        f.Stop(patrol);
+        f.Cast(patrol, 21243, 3, 0, center + new WDir(56, 0));
+        f.Cast(f.Spawn(0x2E1C, 0), 21241, 3, 90);
+        f.Cast(f.Spawn(0x2E3F, 0), 21246, 3, 0, center);
+        f.Cast(f.Spawn(0x2E4E, 0), 21247, 3, 0);
+        f.Cast(f.Spawn(0x2E28, 0), 21167, 3, 0, center);
+        f.Cast(f.Spawn(0x2E19, 1606), 21243, 3, 0, center);
+        Check(f.Areas().Length == 5 && f.Hints().ForbiddenZones.Count == 5, "Incorrect Southern Front patrol filtering");
+        f.World.Execute(new ClientState.OpActiveFateChange(new(1598, center.ToVec3(), 50, 0, 0, 0)));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Same location but different skirmish");
     }
 }

@@ -108,6 +108,7 @@ sealed class ARelicUnleashedStates : StateMachineBuilder
     public ARelicUnleashedStates(BossModule module) : base(module)
     {
         TrivialPhase()
+            .WithNorthernPatrols()
             .ActivateOnEnter<ProteanWave>()
             .ActivateOnEnter<Burst>()
             .ActivateOnEnter<Karma>()

@@ -413,4 +413,50 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0 || f.Areas().Length == 0 && f.Hints().ForbiddenZones.Count == 0, "Stale meteor after impact");
     }
+
+    public static void YamatsumiReturns()
+    {
+        WPos center = new(199.6f, -357.9f);
+        using var f = new Fight(0x3300, 1736, 1736, center, 975, 778);
+        var koja = f.Spawn(0x3301, 1736);
+        f.Engage(koja);
+        f.Cast(f.Boss, 24678, 3, 0);
+        f.Cast(koja, 24681, 3, 90);
+        foreach (var (offset, hit) in new (WDir, bool)[] { (29.Degrees().ToDirection() * 39, true), (31.Degrees().ToDirection() * 39, false),
+            (new(0, 41), false), (new(7, 1), true), (new(7, 2), false), (new(9, 0), false) })
+        {
+            var point = center + offset;
+            Check(f.Areas().Any(a => a.Check(point)) == hit && f.Hints().ForbiddenZones.Any(z => z.Item1.Contains(point)) == hit, "Shikigami or Koja geometry");
+        }
+        var onmyoji = f.Spawn(0x32FF, 1736);
+        f.Engage(onmyoji);
+        f.Cast(onmyoji, 24679, 4, 0, center + new WDir(-12, 0));
+        Check(f.ActiveCount == 1 && f.Areas().Length == 3 && f.Hints().ForbiddenZones.Count == 3, "Lost a cast at handoff");
+        f.Stop(f.Boss);
+        f.Stop(koja);
+        Check(f.Areas().Single().Check(center + new WDir(-17, 0)) && !f.Areas().Single().Check(center), "Gravity did not keep its ground target");
+        f.Stop(onmyoji);
+        f.Cast(f.Boss, 24677, 4, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 12 }, "Wheel radius");
+        f.Stop(f.Boss);
+        f.Cast(koja, 24682, 3, 0);
+        Check(f.Areas().Single().Check(center + 59.Degrees().ToDirection() * 4) && !f.Areas().Single().Check(center + new WDir(0, 6)), "Ear Drop");
+        f.Stop(koja);
+        var roamer = f.Spawn(0x329E, 0);
+        f.Cast(roamer, 24436, 4, 0);
+        f.Cast(f.Spawn(0x329E, 1735), 24436, 4, 0);
+        f.Cast(f.Spawn(0x329C, 0), 24436, 4, 0);
+        f.Cast(f.Spawn(0x329E, 0), 24436, 4, 0, center + new WDir(61, 0));
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 8 } && f.Hints().ForbiddenZones.Count == 1, "Local patrol filtering");
+        f.Cast(onmyoji, 24679, 4, 0, center + new WDir(19, 0));
+        Check(f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2, "Roaming needles suppressed Gravity");
+        f.Stop(roamer);
+        f.Stop(onmyoji);
+        f.Empty();
+        f.Cast(f.Spawn(0x335E, 1736), 24680, 3, 0);
+        f.Empty();
+        f.World.Execute(new ClientState.OpActiveFateChange(new(1733, center.ToVec3(), 50, 0, 0, 0)));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Overlapping Pagaga skirmish");
+    }
 }

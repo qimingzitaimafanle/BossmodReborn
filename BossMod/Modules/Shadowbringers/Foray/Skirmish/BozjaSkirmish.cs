@@ -62,7 +62,13 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
 // disengages instead of ending it at the first individual death.
 abstract class BozjaSkirmishStates(BossModule module) : StateMachineBuilder(module)
 {
-    protected Phase SkirmishPhase() => SimplePhase(0, id => SimpleState(id, 10000f, "Skirmish"), "Skirmish");
+    protected Phase SkirmishPhase()
+    {
+        var phase = SimplePhase(0, id => SimpleState(id, 10000f, "Skirmish"), "Skirmish");
+        if (Module.Info is { GroupID: 778, NameID: >= 1733 and <= 1742 })
+            phase.WithNorthernPatrols();
+        return phase;
+    }
 }
 
 // The same spell can be cast in a nearby skirmish. Keep cast geometry and
@@ -112,3 +118,29 @@ abstract class AirRaid(BossModule module, uint aid, float radius) : SkirmishAOE(
 sealed class AirRaidLarge(BossModule module) : AirRaid(module, 24703, 10f);
 sealed class AirRaidSmall(BossModule module) : AirRaid(module, 24704, 4f);
 sealed class AirRaidMedium(BossModule module) : AirRaid(module, 24705, 6f);
+
+// Active encounters replace the normal open-world hazard detector. Roaming
+// mobs can keep fighting inside a skirmish without belonging to its FATE.
+abstract class PatrolAOE(BossModule module, uint oid, uint aid, AOEShape shape, float reach) : SkirmishAOE(module, aid, shape)
+{
+    protected override bool Accept(Actor caster, ActorCastInfo spell) => caster.OID == oid && caster.FateID == 0
+        && spell.LocXZ.InCircle(Module.Center, Module.Bounds.Radius + reach);
+}
+
+sealed class PatrolNeedles(BossModule module) : PatrolAOE(module, 0x329E, 24436, new AOEShapeCircle(8f), 8f);
+sealed class PatrolGroundBlast(BossModule module) : PatrolAOE(module, 0x32A1, 24553, new AOEShapeCircle(8f), 8f);
+sealed class PatrolHeadbutt(BossModule module) : PatrolAOE(module, 0x329C, 24434, new AOEShapeRect(4f, 1.5f), 5f);
+sealed class PatrolFlame(BossModule module) : PatrolAOE(module, 0x32A0, 24437, new AOEShapeCone(7f, 45f.Degrees()), 7f);
+sealed class PatrolSmash(BossModule module) : PatrolAOE(module, 0x32A4, 24439, new AOEShapeRect(5f, 1.5f), 6f);
+sealed class PatrolStomp(BossModule module) : PatrolAOE(module, 0x329A, 24432, new AOEShapeCircle(6f), 6f);
+
+static class ZadnorPatrols
+{
+    public static StateMachineBuilder.Phase WithNorthernPatrols(this StateMachineBuilder.Phase phase) => phase
+        .ActivateOnEnter<PatrolNeedles>()
+        .ActivateOnEnter<PatrolGroundBlast>()
+        .ActivateOnEnter<PatrolHeadbutt>()
+        .ActivateOnEnter<PatrolFlame>()
+        .ActivateOnEnter<PatrolSmash>()
+        .ActivateOnEnter<PatrolStomp>();
+}

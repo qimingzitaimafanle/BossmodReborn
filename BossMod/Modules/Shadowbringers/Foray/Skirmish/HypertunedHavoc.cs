@@ -29,6 +29,7 @@ sealed class HypertunedHavocStates : StateMachineBuilder
     public HypertunedHavocStates(HypertunedHavoc module) : base(module)
     {
         TrivialPhase()
+            .WithNorthernPatrols()
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<EnhancedMobility>()
             .ActivateOnEnter<MagitekRay>()

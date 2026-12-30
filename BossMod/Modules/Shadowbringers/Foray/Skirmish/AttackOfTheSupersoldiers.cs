@@ -29,6 +29,7 @@ sealed class AttackOfTheSupersoldiersStates : StateMachineBuilder
     public AttackOfTheSupersoldiersStates(AttackOfTheSupersoldiers module) : base(module)
     {
         TrivialPhase()
+            .WithNorthernPatrols()
             .ActivateOnEnter<MagitekCannon>()
             .ActivateOnEnter<MagitekRay>()
             .ActivateOnEnter<DiffractiveLaser>()

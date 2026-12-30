@@ -373,4 +373,44 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "1625 kept control during the next skirmish");
     }
+
+    public static void RedChocoboAlert()
+    {
+        WPos center = new(399.4f, 274.4f);
+        using var f = new Fight(0x2F97, 1608, 1608, center);
+        f.Cast(f.Boss, 21389, 3, 0, center + new WDir(12, 0));
+        var daguza = f.Spawn(0x2F55, 1608);
+        f.Engage(daguza);
+        f.Cast(daguza, 21478, 3, 90);
+        Check(f.ActiveCount == 1 && f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2, "Missing overlapping Choco Comet and Lunge");
+        f.Stop(daguza);
+        f.Stop(f.Boss);
+        f.World.Execute(new ActorState.OpCombat(f.Boss.InstanceID, false));
+        f.World.Execute(new ActorState.OpCombat(daguza.InstanceID, false));
+        f.World.Execute(new ClientState.OpActiveFateChange(default));
+        var comet = f.Spawn(0x2F98, 1608);
+        f.World.Execute(new ActorState.OpTargetable(comet.InstanceID, false));
+        f.Step(8);
+        Check(f.ActiveCount == 0, "Inactive Red Comet took control before cast");
+        f.Move(f.Player, center + new WDir(-18.8f, -3));
+        f.Cast(comet, 21390, 13, 0, center);
+        var hints = f.Hints();
+        var hazard = f.Areas().Single();
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == comet && hazard.Shape is AOEShapeCircle { Radius: 60 } &&
+            hints.ForbiddenZones.Count == 1 && hints.PredictedDamage.Any(d => d.Players[0]), "After-FATE meteor not active");
+        Check(hazard.Check(center + new WDir(55, 0)) && !hazard.Check(center + new WDir(61, 0)), "Meteor clipped to old arena");
+        hints.Normalize();
+        var nav = NavigationDecision.Build(new(), f.World.CurrentTime, hints, f.Player);
+        Check(nav.Destination != null && nav.TimeToGoal < 12, "Cannot leave the meteor in time");
+        f.Move(f.Player, center + new WDir(-61, 0));
+        f.Step(9);
+        Check(f.ActiveCount == 1 && !f.Areas().Single().Check(f.Player.Position), "Lost meteor outside the old boundary");
+        f.Stop(comet);
+        Check(f.ActiveCount == 0, "Red Comet kept the player after interruption");
+        f.Move(f.Player, center);
+        f.Cast(comet, 21390, 13, 0);
+        f.World.Execute(new ActorState.OpCastEvent(comet.InstanceID, new(new(ActionType.Spell, 21390), 0, 0, 1, center.ToVec3(), 0, 0, default)));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0 || f.Areas().Length == 0 && f.Hints().ForbiddenZones.Count == 0, "Stale meteor after impact");
+    }
 }

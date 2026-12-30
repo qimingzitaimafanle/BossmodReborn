@@ -37,7 +37,8 @@ static void Run()
         ("CE27 wave handoff, independent rotating beams, salvo and cleanup", SkirmishTests.MagitekPlatoon),
         ("1733 packs, simultaneous rings, overlapping lines, target eligibility and wipe", SkirmishTests.PagagaReturns),
         ("1742 slasher and vanguard handoff, drill, overload and local air raids", SkirmishTests.SiciniusProduction),
-        ("1625 interrupt, late beast handoff and 1626 transition", SkirmishTests.ForAbsentFriends)
+        ("1625 interrupt, late beast handoff and 1626 transition", SkirmishTests.ForAbsentFriends),
+        ("1608 pack, untargetable Red Comet after FATE, escape, interrupt and impact", SkirmishTests.RedChocoboAlert)
     ];
     foreach (var test in tests)
     {

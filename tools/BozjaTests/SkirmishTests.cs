@@ -751,4 +751,31 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Same location but different skirmish");
     }
+
+    public static void SiciniusExperiment()
+    {
+        WPos center = new(-384, 369.6f);
+        using var f = new Fight(0x2F9D, 1628, 1628, center);
+        var second = f.Spawn(0x2F9D, 1628);
+        var ally = f.Spawn(0x2EC9, 1628);
+        f.World.Execute(new ActorState.OpAlly(ally.InstanceID, true));
+        f.Engage(second);
+        f.Cast(f.Boss, 21565, 3, 0);
+        f.Cast(second, 21565, 3, 180);
+        f.Cast(ally, 21565, 3, 90);
+        f.Cast(f.Spawn(0x2F9D, 1625), 21565, 3, 90);
+        var danger = f.Areas();
+        Check(danger.Length == 2 && f.Hints().ForbiddenZones.Count == 2
+            && danger.Any(a => a.Check(center + 59.Degrees().ToDirection() * 5.9f))
+            && !danger.Any(a => a.Check(center + 61.Degrees().ToDirection() * 5.9f))
+            && !danger.Any(a => a.Check(center + new WDir(0, 6.1f))), "Sword cone boundaries or ally filter");
+        f.World.Execute(new ActorState.OpDead(f.Boss.InstanceID, true));
+        f.Step(0.1f);
+        Check(f.Module.GetDefaultTarget(0) == second && f.Areas().Single().ActorID == second.InstanceID, "Lost surviving colossus");
+        f.Stop(second);
+        f.Empty();
+        f.World.Execute(new ActorState.OpCombat(second.InstanceID, false));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Last colossus left combat");
+    }
 }

@@ -1,4 +1,4 @@
-﻿namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE53HereComesTheCavalry;
+namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE53HereComesTheCavalry;
 
 public enum OID : uint
 {
@@ -326,11 +326,10 @@ sealed class CallRaze(BossModule module) : Components.RaidwideCast(module, (uint
     }
 }
 
-// TODO: find out optimal distance, test results so far:
-// - distance ~6.4 (inside hitbox) and 1 vuln stack: 79194 damage
-// - distance ~22.2 and 4 vuln stacks: 21083 damage
-// since hitbox is 7.2 it is probably starting to be optimal around distance 15
-sealed class RawSteel(BossModule module) : Components.BaitAwayChargeTether(module, 2f, 5f, (uint)AID.RawSteel, (uint)AID.RawSteel, minimumDistance: 15f);
+// The marked player was still taking a heavy hit at the former 15y threshold.
+// A 20y stretch leaves room for the preceding cavalry charges inside the 25y arena.
+// The precise damage falloff cap is unknown.
+sealed class RawSteel(BossModule module) : Components.BaitAwayChargeTether(module, 2f, 5f, (uint)AID.RawSteel, (uint)AID.RawSteel, minimumDistance: 20f);
 sealed class CloseQuarters(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CloseQuartersAOE, 15f);
 sealed class FarAfield(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FarAfieldAOE, new AOEShapeDonut(10f, 30f));
 sealed class CallControlledBurn(BossModule module) : ZadnorSpread(module, (uint)AID.CallControlledBurnAOE, 6f);

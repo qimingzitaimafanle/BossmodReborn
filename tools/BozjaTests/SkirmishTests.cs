@@ -1007,4 +1007,28 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Golem patrol kept the module alive");
     }
+
+    public static void HereComesTheCavalry()
+    {
+        WPos center = new(-750, 790);
+        using var f = new Fight(0x31C7, 0, 0, center, 975, 778);
+        f.Move(f.Player, center + new WDir(-15.13f, 0));
+        f.World.Execute(new ActorState.OpTether(f.Boss.InstanceID, new(57, f.Player.InstanceID)));
+        f.Step(0.085f);
+        f.Cast(f.Boss, 23943, 5, 0);
+        var hints = f.Hints();
+        Check(hints.ForbiddenZones.Any(z => z.Item1.Contains(f.Player.Position)), "Raw Steel stopped pulling at 15y");
+        Check(hints.ForbiddenZones.Any(z => z.Item1.Contains(center + new WDir(-19.9f, 0)))
+            && !hints.ForbiddenZones.Any(z => z.Item1.Contains(center + new WDir(-20.1f, 0))), "Raw Steel stretch boundary");
+        f.Move(f.Player, center + new WDir(-20.2f, 0));
+        f.Step(1);
+        var charge = f.Module.Components.OfType<BossMod.Components.BaitAwayChargeTether>().Single();
+        Check(charge.ActiveBaits.Single().Shape is AOEShapeRect { HalfWidth: 2, LengthFront: > 20f }, "Charge not following bait target");
+        f.Step(4);
+        f.World.Execute(new ActorState.OpTether(f.Boss.InstanceID, default));
+        f.Strike(23943, 0);
+        f.Stop(f.Boss);
+        Check(charge.ActiveBaits.Count == 0, "Stale Raw Steel tether");
+        f.Empty();
+    }
 }

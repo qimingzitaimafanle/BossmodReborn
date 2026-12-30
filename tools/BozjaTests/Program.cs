@@ -51,7 +51,8 @@ static void Run()
         ("1601 escort, ground lasers, dead members and unrelated field enemies", SkirmishTests.MoreMachineNowThanMan),
         ("CE62 staggered Burn waves, out-of-order hits, duplicate events and cleanup", SkirmishTests.LooksToDieFor),
         ("1626 cancel a concurrent patrol spin without altering Grand Sword or its melee corner", SkirmishTests.PatrolDuringGrandSword),
-        ("1735 overlapping golem slams after the last chocobo dies, ground casts and cancellation", SkirmishTests.DaguzaGolemPatrol)
+        ("1735 overlapping golem slams after the last chocobo dies, ground casts and cancellation", SkirmishTests.DaguzaGolemPatrol),
+        ("CE53 Raw Steel stretch after cavalry charges, line tracking and tether cleanup", SkirmishTests.HereComesTheCavalry)
     ];
     foreach (var test in tests)
     {

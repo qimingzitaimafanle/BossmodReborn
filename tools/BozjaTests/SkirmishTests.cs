@@ -503,4 +503,49 @@ static class SkirmishTests
         f.Stop(f.Boss);
         f.Empty();
     }
+
+    public static void MagitekReconnaissance()
+    {
+        WPos center = new(396.6f, 698.5f);
+        using var f = new Fight(0x33C4, 1721, 1721, center, 975, 778);
+        var helpers = new[] { f.Spawn(0x33C6, 1721), f.Spawn(0x33C6, 1721), f.Spawn(0x33C6, 1721) };
+        f.Move(f.Player, center + new WDir(-65, 0));
+        f.Step(0.1f);
+        for (var i = 0; i < helpers.Length; ++i)
+        {
+            f.World.Execute(new ActorState.OpTargetable(helpers[i].InstanceID, false));
+            f.Cast(helpers[i], 24990, 4, 0, center + new WDir((i - 1) * 15, 0));
+        }
+        Check(f.ActiveCount == 0, "Air support pulled the module from outside");
+        f.Move(f.Player, center);
+        f.Step(2.8f);
+        Check(f.ActiveCount == 1 && f.Areas().Length == 3 && f.Areas().All(a => a.Shape is AOEShapeCircle { Radius: 6 }),
+            "Late arrival missed simultaneous bombs");
+        var ally = f.Spawn(0x33C5, 1721);
+        f.World.Execute(new ActorState.OpRename(ally.InstanceID, "", 9380));
+        f.World.Execute(new ActorState.OpAlly(ally.InstanceID, true));
+        f.Engage(ally);
+        var scout = f.Spawn(0x33C5, 1721);
+        f.World.Execute(new ActorState.OpRename(scout.InstanceID, "", 9595));
+        f.Engage(scout);
+        f.Cast(scout, 24993, 4, 0);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == scout && f.Areas().Length == 4 && f.Hints().ForbiddenZones.Count == 4, "Slasher takeover lost air support");
+        foreach (var helper in helpers)
+            f.Stop(helper);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 4 }, "Incorrect Alarm radius");
+        f.Stop(scout);
+        var roaming = f.Spawn(0x327A, 0);
+        var second = f.Spawn(0x3273, 0);
+        var wrong = f.Spawn(0x327A, 1722);
+        f.Cast(roaming, 24413, 4, 0);
+        f.Cast(second, 24407, 4, 0);
+        f.Cast(wrong, 24413, 4, 0);
+        Check(f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2
+            && f.Areas().Single(a => a.ActorID == roaming.InstanceID).Shape is AOEShapeCircle { Radius: 8 }
+            && f.Areas().Single(a => a.ActorID == second.InstanceID).Shape is AOEShapeCircle { Radius: 7 }, "Patrol filtering");
+        f.Stop(wrong);
+        f.Stop(roaming);
+        f.Stop(second);
+        f.Empty();
+    }
 }

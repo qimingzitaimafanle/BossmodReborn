@@ -40,7 +40,8 @@ static void Run()
         ("1625 interrupt, late beast handoff and 1626 transition", SkirmishTests.ForAbsentFriends),
         ("1608 pack, untargetable Red Comet after FATE, escape, interrupt and impact", SkirmishTests.RedChocoboAlert),
         ("1736 spirit casts, cone angles, handoff and shared location", SkirmishTests.YamatsumiReturns),
-        ("1738 prey, successive ground targets, final radius and cleanup", SkirmishTests.MageCorpsCounterattack)
+        ("1738 prey, successive ground targets, final radius and cleanup", SkirmishTests.MageCorpsCounterattack),
+        ("1721 late arrival, concurrent air support and Slasher handoff", SkirmishTests.MagitekReconnaissance)
     ];
     foreach (var test in tests)
     {

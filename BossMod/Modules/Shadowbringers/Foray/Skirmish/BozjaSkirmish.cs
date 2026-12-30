@@ -7,6 +7,8 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
 {
     private bool Engaged(Actor actor) => actor.FateID == fate && actor.InCombat && actor.IsTargetable && !actor.IsAlly && !actor.IsDeadOrDestroyed;
 
+    protected virtual bool CanAnchor(Actor actor) => Engaged(actor);
+
     private bool InEncounter(float radius)
     {
         var current = WorldState.Client.ActiveFate.ID;
@@ -19,7 +21,7 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
         // that pack can enter combat first, so select by type.
         foreach (var oid in anchors)
             foreach (var actor in Enemies(oid))
-                if (Engaged(actor))
+                if (CanAnchor(actor))
                     return oid == PrimaryActor.OID;
         return false;
     }

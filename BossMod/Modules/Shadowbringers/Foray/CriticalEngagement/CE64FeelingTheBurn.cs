@@ -1,4 +1,4 @@
-﻿namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE64FeelingTheBurn;
+namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE64FeelingTheBurn;
 
 public enum OID : uint
 {
@@ -49,159 +49,224 @@ sealed class AntiPersonnelMissile(BossModule module) : Components.GenericAOEs(mo
 {
     private readonly List<AOEInstance> _aoes = [with(8)];
     private static readonly AOEShapeRect _shape = new(12f, 12f, 12f);
+    private DateTime _firstImpact;
+    private DateTime _lastIcon;
+    private int _wave;
+
+    private static bool IsVisual(uint aid) => aid is (uint)AID.AntiPersonnelMissile1 or (uint)AID.AntiPersonnelMissile2;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
-        var count = _aoes.Count;
-        if (count == 0)
-        {
-            return [];
-        }
+        var aoes = CollectionsMarshal.AsSpan(_aoes);
+        return aoes.Length > 1 && aoes[0].Activation == aoes[1].Activation ? aoes[..2] : aoes[..Math.Min(1, aoes.Length)];
+    }
 
-        var max = count > 2 ? 2 : count;
-        return CollectionsMarshal.AsSpan(_aoes)[..max];
+    // Markers arrive in pairs about three seconds apart. The helpers can be
+    // reused at different positions. Impacts are 2.1, 4.7 and 7.3s after the
+    // visual. Use the same cadence for the longer four-pair visual.
+    private void SetFirstImpact(DateTime first)
+    {
+        var shift = first - _firstImpact;
+        foreach (ref var aoe in CollectionsMarshal.AsSpan(_aoes))
+            aoe.Activation += shift;
+        _firstImpact = first;
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (!IsVisual(spell.Action.ID))
+            return;
+        // The first pair of icons often precedes the visual by one packet.
+        if (WorldState.CurrentTime > _lastIcon.AddSeconds(1))
+        {
+            _aoes.Clear();
+            _wave = 0;
+        }
+        SetFirstImpact(Module.CastFinishAt(spell, 2.1d));
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
-        // TODO: activation time (icon pairs are ~3s apart, but explosion pairs are ~2.6s apart; first explosion is ~2.1s after visual cast end)
-        if (iconID == (uint)IconID.BallisticImpact)
+        if (iconID != (uint)IconID.BallisticImpact || actor.OID != (uint)OID.Helper)
+            return;
+        var now = WorldState.CurrentTime;
+        if (_aoes.Count == 0)
         {
-            _aoes.Add(new(_shape, actor.Position, default, WorldState.FutureTime(11d)));
+            _wave = 0;
+            if (_firstImpact <= now)
+                _firstImpact = WorldState.FutureTime(12.2d);
         }
+        else if (now > _lastIcon.AddSeconds(1))
+            ++_wave;
+        _lastIcon = now;
+        var activation = _firstImpact.AddSeconds(2.6d * _wave);
+        for (var i = _aoes.Count - 1; i >= 0 && _aoes[i].Activation == activation; --i)
+            if (_aoes[i].Origin.AlmostEqual(actor.Position, 0.5f))
+                return;
+        _aoes.Add(new(_shape, actor.Position, default, activation));
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (_aoes.Count != 0 && spell.Action.ID == WatchedAction)
+        if (IsVisual(spell.Action.ID))
+            SetFirstImpact(WorldState.FutureTime(2.1d));
+        else if (spell.Action.ID == WatchedAction && _aoes.Count != 0)
         {
-            _aoes.RemoveAt(0);
+            var when = _aoes[0].Activation;
+            if (when > WorldState.FutureTime(0.8d))
+                return; // a duplicate or delayed hit must not consume the next pair
+            for (var i = 0; i < _aoes.Count && _aoes[i].Activation == when; ++i)
+                if (_aoes[i].Origin.AlmostEqual(caster.Position, 0.5f))
+                {
+                    _aoes.RemoveAt(i);
+                    break;
+                }
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (IsVisual(spell.Action.ID) && !spell.EventHappened)
+        {
+            _aoes.Clear();
+            _firstImpact = default;
+        }
+    }
+
+    public override void Update()
+    {
+        while (_aoes.Count != 0 && WorldState.CurrentTime > _aoes[0].Activation.AddSeconds(0.6d))
+            _aoes.RemoveAt(0);
     }
 }
 
 sealed class ChainCannonEscort(BossModule module) : Components.GenericAOEs(module)
 {
-    private readonly List<Actor> _casters = [with(6)];
-    public static readonly AOEShapeRect Rect = new(60f, 2.5f);
+    private readonly List<Actor> _tracking = [with(6)];
+    private static readonly AOEShapeRect _rect = new(60f, 2.5f);
     private readonly List<AOEInstance> _aoes = [with(6)];
-    private DateTime activation;
-    private readonly List<Actor> participants = [];
-    private bool trackingactive;
+    private readonly Dictionary<ulong, int> _hits = [];
+    private DateTime _lockAt;
+    private DateTime _fireAt;
+    private bool _locked;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectionsMarshal.AsSpan(_aoes);
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        var count = _casters.Count;
-        for (var i = 0; i < count; ++i)
-        {
-            var caster = _casters[i];
-            if (IsTrackingPlayer(caster, pc))
-            {
-                Rect.Outline(Arena, _casters[i]);
-            }
-        }
+        foreach (var caster in _tracking)
+            if (!_locked && caster.TargetID == pc.InstanceID)
+                _rect.Outline(Arena, caster);
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         base.DrawArenaBackground(pcSlot, pc);
-        var count = _casters.Count;
-        for (var i = 0; i < count; ++i)
-        {
-            var caster = _casters[i];
-            if (!IsTrackingPlayer(caster, pc))
-            {
-                Rect.Draw(Arena, caster);
-            }
-        }
+        foreach (var caster in _tracking)
+            if (_locked || caster.TargetID != pc.InstanceID)
+                _rect.Draw(Arena, caster);
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
-        if (status.ID == (uint)SID.Tracking)
+        if (status.ID != (uint)SID.Tracking || actor.OID != (uint)OID.Escort2 || _tracking.Contains(actor))
+            return;
+        if (_tracking.Count == 0)
         {
-            _casters.Add(actor);
-            trackingactive = true;
-            if (activation == default)
-            {
-                activation = status.ExpireAt;
-            }
+            // The tracking status has no usable duration. Directions stop
+            // following players at Surface Missile, well before the first hit.
+            _lockAt = WorldState.FutureTime(6.1d);
+            _fireAt = WorldState.FutureTime(11d);
+            _locked = false;
         }
+        _tracking.Add(actor);
+    }
+
+    public override void OnStatusLose(Actor actor, ref ActorStatus status)
+    {
+        if (status.ID == (uint)SID.Tracking)
+            _tracking.Remove(actor);
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
-        if (spell.Action.ID == (uint)AID.ChainCannonEscort)
+        if (spell.Action.ID == (uint)AID.ChainCannonEscort && !spell.EventHappened)
         {
-            _casters.Clear();
-            _aoes.Add(new(Rect, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell)));
+            _tracking.Remove(caster);
+            Remove(caster.InstanceID);
+            _aoes.Add(new(_rect, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell, 0.95d), actorID: caster.InstanceID));
+            _hits[caster.InstanceID] = 0;
         }
         else if (spell.Action.ID == (uint)AID.SurfaceMissile)
         {
-            trackingactive = false; // tracking stops 4-5 seconds before debuff disappears
+            _locked = true;
+            _fireAt = Module.CastFinishAt(spell, 1.95d);
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.ChainCannonEscort && !spell.EventHappened)
+            Remove(caster.InstanceID);
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (spell.Action.ID == (uint)AID.ChainCannonEscortAOE)
+        if (spell.Action.ID != (uint)AID.ChainCannonEscortAOE)
+            return;
+        // The damage comes from helpers at the original muzzles. Keep the
+        // entire line dangerous between the first and sixth hits.
+        for (var i = 0; i < _aoes.Count; ++i)
         {
-            var count = _aoes.Count;
-            var pos = caster.Position;
-            var aoes = CollectionsMarshal.AsSpan(_aoes);
-            for (var i = 0; i < count; ++i)
-            {
-                ref var aoe = ref aoes[i];
-                if (aoe.Origin.AlmostEqual(pos, 0.1f))
-                {
-                    if (++aoe.ActorID == 6ul)
-                    {
-                        _aoes.RemoveAt(i);
-                    }
-                    break;
-                }
-            }
+            var aoe = _aoes[i];
+            if (!aoe.Origin.AlmostEqual(caster.Position, 0.15f))
+                continue;
+            if (++_hits[aoe.ActorID] >= 6)
+                Remove(aoe.ActorID);
+            return;
         }
     }
 
-    private static bool IsTrackingPlayer(Actor caster, Actor actor) => caster.TargetID == actor.InstanceID;
+    private void Remove(ulong id)
+    {
+        if (_hits.Remove(id))
+            for (var i = _aoes.Count - 1; i >= 0; --i)
+                if (_aoes[i].ActorID == id)
+                    _aoes.RemoveAt(i);
+    }
+
+    public override void OnActorDestroyed(Actor actor)
+    {
+        _tracking.Remove(actor);
+        Remove(actor.InstanceID);
+    }
+
+    public override void Update()
+    {
+        if (_tracking.Count != 0 && WorldState.CurrentTime > _fireAt.AddSeconds(0.6d))
+            _tracking.Clear();
+        for (var i = _aoes.Count - 1; i >= 0; --i)
+            if (WorldState.CurrentTime > _aoes[i].Activation.AddSeconds(6d))
+                Remove(_aoes[i].ActorID);
+    }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);
-        var count = _casters.Count;
-        for (var i = 0; i < count; ++i)
+        foreach (var caster in _tracking)
         {
-            var caster = _casters[i];
-            if (!IsTrackingPlayer(caster, actor) || !trackingactive)
+            if (_locked || caster.TargetID != actor.InstanceID)
             {
-                hints.AddForbiddenZone(Rect.Distance(caster.Position, caster.Rotation), activation);
+                hints.AddForbiddenZone(_rect.Distance(caster.Position, caster.Rotation), _fireAt);
+                continue;
             }
-            else
+            foreach (var player in WorldState.Actors.Actors.Values)
             {
-                var countP = participants.Count;
-                if (countP == 0)
-                {
-                    foreach (var a in Module.WorldState.Actors.Actors.Values)
-                    {
-                        if (a.OID == default && a.Position.InSquare(Arena.Center, 24f))
-                        {
-                            participants.Add(a);
-                        }
-                    }
-                }
-                for (var j = 0; j < countP; ++j)
-                {
-                    var a = participants[j];
-                    if (a == actor)
-                    {
-                        continue;
-                    }
-
-                    hints.AddForbiddenZone(new SDCone(caster.Position, 60f, caster.AngleTo(a), Angle.Asin(Rect.HalfWidth / (a.Position - caster.Position).Length())), activation);
-                }
+                if (player == actor || player.Type != ActorType.Player || player.IsDeadOrDestroyed || !player.Position.InSquare(Arena.Center, 24f))
+                    continue;
+                var distance = (player.Position - caster.Position).Length();
+                if (distance > _rect.HalfWidth)
+                    hints.AddForbiddenZone(new SDCone(caster.Position, 60f, caster.AngleTo(player), Angle.Asin(_rect.HalfWidth / distance)), _lockAt);
             }
         }
     }
@@ -209,6 +274,7 @@ sealed class ChainCannonEscort(BossModule module) : Components.GenericAOEs(modul
 
 sealed class ChainCannonBoss(BossModule module) : Components.GenericAOEs(module)
 {
+    private static readonly AOEShapeRect _rect = new(60f, 3f);
     private AOEInstance[] _aoe = [];
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoe;
@@ -217,13 +283,26 @@ sealed class ChainCannonBoss(BossModule module) : Components.GenericAOEs(module)
     {
         if (spell.Action.ID == (uint)AID.ChainCannonBoss)
         {
-            _aoe = [new(ChainCannonEscort.Rect, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell, 1d))];
+            NumCasts = 0;
+            _aoe = [new(_rect, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell, 1d))];
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.ChainCannonBoss && !spell.EventHappened)
+            _aoe = [];
+    }
+
+    public override void Update()
+    {
+        if (_aoe.Length != 0 && WorldState.CurrentTime > _aoe[0].Activation.AddSeconds(0.8d))
+            _aoe = [];
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (spell.Action.ID == (uint)AID.ChainCannonBossAOE)
+        if (_aoe.Length != 0 && spell.Action.ID == (uint)AID.ChainCannonBossAOE)
         {
             if (++NumCasts >= 4)
             {
@@ -232,7 +311,7 @@ sealed class ChainCannonBoss(BossModule module) : Components.GenericAOEs(module)
             }
             else
             {
-                _aoe = [new(ChainCannonEscort.Rect, caster.Position.Quantized(), caster.Rotation, WorldState.FutureTime(1d))];
+                _aoe = [new(_rect, caster.Position.Quantized(), caster.Rotation, WorldState.FutureTime(1d))];
             }
         }
     }

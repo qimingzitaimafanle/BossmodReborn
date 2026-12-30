@@ -591,4 +591,109 @@ static class SkirmishTests
                 f.Stop(helper);
         f.Empty();
     }
+
+    public static void FeelingTheBurn()
+    {
+        WPos center = new(-240, -230);
+        using var f = new Fight(0x31A0, 0, 0, center, 975, 778);
+        var a = f.Spawn(0x233C, 0);
+        var b = f.Spawn(0x233C, 0);
+        WPos left = center + new WDir(-12, 12), right = center + new WDir(12, 12);
+        WPos lowerLeft = center + new WDir(-12, -12), lowerRight = center + new WDir(12, -12);
+        void Mark(Actor helper, WPos position)
+        {
+            f.Move(helper, position);
+            f.World.Execute(new ActorState.OpIcon(helper.InstanceID, 261, 0));
+        }
+        void Pulse(Actor helper, uint aid, WPos position)
+        {
+            f.Move(helper, position);
+            f.World.Execute(new ActorState.OpCastEvent(helper.InstanceID, new(new(ActionType.Spell, aid), helper.InstanceID, 0, 1, position.ToVec3(), 0, 0, default)));
+            f.Step(0.001f);
+        }
+        void CheckPair(WPos one, WPos two, double seconds)
+        {
+            var pair = f.Areas();
+            Check(pair.Length == 2 && pair.Any(p => p.Origin == one) && pair.Any(p => p.Origin == two)
+                && pair.All(p => Math.Abs((p.Activation - f.World.CurrentTime).TotalSeconds - seconds) < 0.08)
+                && f.Hints().ForbiddenZones.Count == 2, "Incorrect missile pair or explosion time");
+        }
+
+        Mark(a, left);
+        Mark(b, right);
+        f.Step(0.13f);
+        f.Cast(f.Boss, 23609, 10, 0);
+        CheckPair(left, right, 12.1);
+        f.Step(3);
+        Mark(a, lowerLeft);
+        Mark(b, lowerRight);
+        f.Step(3);
+        Mark(a, lowerLeft);
+        Mark(b, right);
+        CheckPair(left, right, 6.1);
+        f.Step(4);
+        f.Strike(23609, 0);
+        f.Stop(f.Boss);
+        f.Step(2.1f);
+        Pulse(a, 23610, right);
+        Check(f.Areas().Single().Origin == left, "Out-of-order hit advanced both missiles");
+        Pulse(b, 23610, left);
+        CheckPair(lowerLeft, lowerRight, 2.6);
+        f.Step(2.6f);
+        Pulse(a, 23610, lowerLeft);
+        Pulse(b, 23610, lowerRight);
+        Pulse(a, 23610, lowerLeft);
+        CheckPair(lowerLeft, right, 2.6);
+        f.Step(3.3f);
+        f.Empty();
+        Mark(a, left);
+        Mark(b, right);
+        f.Cast(f.Boss, 23618, 12, 0);
+        CheckPair(left, right, 14.1);
+        f.Stop(f.Boss);
+        f.Empty();
+
+        var escort = f.Spawn(0x32FD, 0);
+        var other = f.Spawn(0x32FD, 0);
+        f.Move(escort, center + new WDir(-20, 0));
+        f.Move(other, center + new WDir(20, 0));
+        f.World.Execute(new ActorState.OpTarget(escort.InstanceID, f.Player.InstanceID));
+        var close = f.Spawn(0, 0);
+        var ally = f.Spawn(0, 0);
+        f.Move(close, escort.Position);
+        f.Move(ally, center + new WDir(0, 10));
+        f.World.Execute(new ActorState.OpStatus(escort.InstanceID, 0, new(2056, 135, f.World.CurrentTime, 0)));
+        var bait = f.Hints().ForbiddenZones;
+        Check(bait.Count == 1 && float.IsFinite(bait[0].Item1.Distance(center)) && bait[0].Item1.Contains(ally.Position), "Missing or non-finite tracking hint");
+        f.World.Execute(new ActorState.OpDead(ally.InstanceID, true));
+        f.Empty();
+        f.Step(6.1f);
+        f.Cast(f.Boss, 23614, 3, 0);
+        Check(f.Hints().ForbiddenZones.Count == 1, "Tracking did not lock at Surface Missile");
+        f.Stop(f.Boss);
+        f.Cast(escort, 23612, 1, 90);
+        f.Cast(other, 23612, 1, -90);
+        Check(f.Areas().Length == 2 && f.Areas().All(q => q.Shape is AOEShapeRect { HalfWidth: 2.5f }
+            && Math.Abs((q.Activation - f.World.CurrentTime).TotalSeconds - 1.95) < 0.08), "Escort firing time");
+        f.Stop(other);
+        f.Step(1);
+        Pulse(escort, 23612, escort.Position);
+        f.Stop(escort);
+        f.Step(0.95f);
+        for (var i = 0; i < 6; ++i)
+        {
+            Check(f.Areas().Single().ActorID == escort.InstanceID && f.Hints().ForbiddenZones.Count == 1, "Cannon expired early");
+            Pulse(a, 23613, escort.Position);
+            f.Step(1.06f);
+        }
+        f.Empty();
+        f.Cast(other, 23612, 1, 0);
+        f.Step(8.1f);
+        f.Empty();
+        f.Stop(other);
+        f.Cast(f.Boss, 24658, 3, 0);
+        Check(f.Areas().Single().Shape is AOEShapeRect { HalfWidth: 3 }, "Boss cannon used the escort width");
+        f.Stop(f.Boss);
+        f.Empty();
+    }
 }

@@ -1,0 +1,85 @@
+namespace BossMod.Shadowbringers.Foray.Skirmish;
+
+// Several engagements consist of separate packs. Pick one live anchor for the
+// entire FATE, including when the player arrives after the first pack has died.
+public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uint fate, WPos center, uint[] anchors)
+    : BossModule(ws, primary, center, new ArenaBoundsCircle(50f, AllowObstacleMap: true, AllowDrawing3DArenaBounds: false))
+{
+    private bool Engaged(Actor actor) => actor.FateID == fate && actor.InCombat && actor.IsTargetable && !actor.IsAlly && !actor.IsDeadOrDestroyed;
+
+    private bool InEncounter(float radius)
+    {
+        var current = WorldState.Client.ActiveFate.ID;
+        if (WorldState.CurrentCFCID != zone || current != 0 && current != fate
+            || PrimaryActor.FateID != fate || PrimaryActor.IsAlly || PrimaryActor.IsDeadOrDestroyed
+            || Raid.Player()?.Position.InCircle(Center, radius) != true)
+            return false;
+
+        // The manager loads just one instance per OID. A different member of
+        // that pack can enter combat first, so select by type.
+        foreach (var oid in anchors)
+            foreach (var actor in Enemies(oid))
+                if (Engaged(actor))
+                    return oid == PrimaryActor.OID;
+        return false;
+    }
+
+    protected override bool CheckPull() => InEncounter(50f);
+    public override bool CheckReset() => !InEncounter(60f);
+
+    protected override void DrawEnemies(int pcSlot, Actor pc)
+    {
+        foreach (var oid in anchors)
+            foreach (var enemy in Enemies(oid))
+                if (Engaged(enemy))
+                    Arena.Actor(enemy);
+    }
+}
+
+// The same spell can be cast in a nearby skirmish. Keep cast geometry and
+// cleanup keyed to its actual source, including simultaneous identical casts.
+abstract class SkirmishAOE(BossModule module, uint aid, AOEShape shape) : Components.SimpleAOEs(module, aid, shape)
+{
+    protected virtual bool Accept(Actor caster, ActorCastInfo spell) => caster.FateID == Module.PrimaryActor.FateID;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == WatchedAction && !spell.EventHappened && !caster.IsAlly && Accept(caster, spell))
+            base.OnCastStarted(caster, spell);
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID == WatchedAction)
+            Remove(caster.InstanceID);
+    }
+
+    public override void OnActorDestroyed(Actor actor) => Remove(actor.InstanceID);
+
+    private void Remove(ulong id)
+    {
+        for (var i = Casters.Count - 1; i >= 0; --i)
+            if (Casters[i].ActorID == id)
+                Casters.RemoveAt(i);
+    }
+
+    public override void Update()
+    {
+        for (var i = Casters.Count - 1; i >= 0; --i)
+            if (WorldState.CurrentTime > Casters[i].Activation.AddSeconds(0.6)
+                || WorldState.Actors.Find(Casters[i].ActorID) is not { IsDeadOrDestroyed: false })
+                Casters.RemoveAt(i);
+    }
+}
+
+// Air raids use unassigned helpers and continue during local engagements.
+abstract class AirRaid(BossModule module, uint aid, float radius) : SkirmishAOE(module, aid, new AOEShapeCircle(radius))
+{
+    protected override bool Accept(Actor caster, ActorCastInfo spell) => caster is { OID: 0x233C, FateID: 0 }
+        && spell.LocXZ.InCircle(Module.Center, Module.Bounds.Radius + radius);
+}
+
+sealed class AirRaidLarge(BossModule module) : AirRaid(module, 24703, 10f);
+sealed class AirRaidSmall(BossModule module) : AirRaid(module, 24704, 4f);
+sealed class AirRaidMedium(BossModule module) : AirRaid(module, 24705, 6f);

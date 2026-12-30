@@ -29,7 +29,8 @@ static void Run()
         ("Near-boss navigation for successive rotations", Navigation),
         ("Cross overlap prefers a safe corner for the next swing without adding a forbidden sector", CrossOverlap),
         ("Cacus death during windup, live fire cast and late entry", Handoff),
-        ("FATE identity, range, return and reset", Reset)
+        ("FATE identity, range, return and reset", Reset),
+        ("1735 meteor falloff, overlapping birds, handoff and exit", SkirmishTests.Daguza)
     ];
     foreach (var test in tests)
     {
@@ -238,11 +239,14 @@ sealed class Fight : IDisposable
     public BossModule Module => _manager.ActiveModule is { StateMachine.ActiveState: not null } m ? m : throw new InvalidOperationException("No active module");
     public int ActiveCount => _manager.LoadedModules.Count(m => m.StateMachine.ActiveState != null);
 
-    public Fight(uint oid = 0x2FAE, uint fate = 1626)
+    private readonly WPos _origin;
+
+    public Fight(uint oid = 0x2FAE, uint fate = 1626, uint active = 1626, WPos? origin = null, ushort zone = 920, ushort cfc = 735)
     {
         World.Frame.Timestamp = DateTime.UnixEpoch;
-        World.Execute(new WorldState.OpZoneChange(920, 735));
-        World.Execute(new ClientState.OpActiveFateChange(new(1626, Center.ToVec3(), 50, 0, 0, 0)));
+        _origin = origin ?? Center;
+        World.Execute(new WorldState.OpZoneChange(zone, cfc));
+        World.Execute(new ClientState.OpActiveFateChange(new(active, _origin.ToVec3(), 50, 0, 0, 0)));
         Player = Spawn(0, 0);
         World.Execute(new PartyState.OpModify(0, new(1, Player.InstanceID, false)));
         _manager = new(World, followConfig: false, quiet: true);
@@ -256,7 +260,7 @@ sealed class Fight : IDisposable
     {
         var id = (ulong)++_index;
         World.Execute(new ActorState.OpCreate(id, oid, _index * 2, 0, "", 0, oid == 0 ? ActorType.Player : ActorType.Enemy, Class.None, 80,
-            new(Center.X, 0, Center.Z, 0), oid == 0x2FAE ? 5 : 0.5f, new(100, 100, 0, 0, 0), true, oid == 0, 0, fate, 0));
+            new(_origin.X, 0, _origin.Z, 0), oid == 0x2FAE ? 5 : 0.5f, new(100, 100, 0, 0, 0), true, oid == 0, 0, fate, 0));
         return World.Actors.Find(id)!;
     }
 

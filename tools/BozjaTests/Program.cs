@@ -32,7 +32,8 @@ static void Run()
         ("FATE identity, range, return and reset", Reset),
         ("1735 meteor falloff, overlapping birds, handoff and exit", SkirmishTests.Daguza),
         ("1741 mana lines, ring safe pocket, Puncture and late Cataclysm", SkirmishTests.LovroRematch),
-        ("1734 late Lyuba pull, suction cone, stomp and charge distance", SkirmishTests.Lyuba)
+        ("1734 late Lyuba pull, suction cone, stomp and charge distance", SkirmishTests.Lyuba),
+        ("CE25 wind landing, surviving pillars, immunity and late arrival", SkirmishTests.LunarCry)
     ];
     foreach (var test in tests)
     {

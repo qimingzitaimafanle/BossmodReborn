@@ -1,4 +1,4 @@
-﻿namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE54NeverCryWolf;
+namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE54NeverCryWolf;
 
 public enum OID : uint
 {
@@ -88,10 +88,8 @@ sealed class BracingWind(BossModule module) : Components.SimpleKnockbacks(module
     {
         const float length = 24f * 2f; // casters are at the border, orthogonal to borders
         var count = Casters.Count;
-        if (count == 0)
-        {
+        if (count == 0 || IsImmune(slot, Casters[0].Activation))
             return;
-        }
         var casters = CollectionsMarshal.AsSpan(Casters);
         for (var i = 0; i < count; ++i)
         {
@@ -108,14 +106,87 @@ sealed class LunarCry(BossModule module) : Components.CastLineOfSightAOE(module,
 
     public override ReadOnlySpan<Actor> BlockerActors() => CollectionsMarshal.AsSpan(_safePillars);
 
+    // Only about four seconds separate the knockback and Lunar Cry. A starting
+    // point that avoids the wall can still leave the player a full lane too far
+    // from cover. Work backwards from a point behind each remaining pillar.
+    private const float StartRadius = 2f;
+
+    private bool RidingWind(int slot) => _knockback?.Casters.Count > 0 && !_knockback.IsImmune(slot, _knockback.Casters[0].Activation);
+
+    private int WindStarts(Actor actor, Span<WPos> starts)
+    {
+        if (_knockback?.Casters.Count != 4 || Origin is not { } origin || Blockers.Count != 2)
+            return 0;
+
+        var count = 0;
+        foreach (var wind in _knockback.Casters)
+        {
+            var forward = wind.Direction.ToDirection();
+            var lateral = forward.OrthoL();
+            var reach = StartRadius + 6f * Math.Max(0f, (float)(wind.Activation - WorldState.CurrentTime).TotalSeconds);
+            foreach (var (pos, radius) in Blockers)
+            {
+                var shelter = pos + (pos - origin).Normalized() * (radius + 1f);
+                var offset = shelter - wind.Origin - forward * wind.Distance;
+                // Each lane is 12y wide with 8y of usable runway. Leave a
+                // margin at lane boundaries and either edge of the arena.
+                var start = wind.Origin + forward * Math.Clamp(offset.Dot(forward), 3f, 5f) + lateral * Math.Clamp(offset.Dot(lateral), -3f, 3f);
+                if ((start + forward * wind.Distance).InCircle(shelter, 9f) && actor.Position.InCircle(start, reach))
+                {
+                    starts[count++] = start;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        if (_knockback?.Casters.Count > 0)
+        if (!RidingWind(slot))
         {
-            return; // resolve knockbacks first
+            base.AddAIHints(slot, actor, assignment, hints);
+            return;
         }
 
-        base.AddAIHints(slot, actor, assignment, hints);
+        Span<WPos> starts = stackalloc WPos[4];
+        var count = WindStarts(actor, starts);
+        if (count == 0)
+            return; // incomplete pattern or late entry: keep the ordinary wall constraints
+
+        var zones = new ShapeDistance[count];
+        for (var i = 0; i < count; ++i)
+            zones[i] = new SDCircle(starts[i], StartRadius);
+        hints.AddForbiddenZone(new SDInvertedUnion(zones), _knockback!.Casters[0].Activation);
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (!RidingWind(slot))
+        {
+            base.AddHints(slot, actor, hints);
+            return;
+        }
+
+        Span<WPos> starts = stackalloc WPos[4];
+        var count = WindStarts(actor, starts);
+        for (var i = 0; i < count; ++i)
+            if (actor.Position.InCircle(starts[i], StartRadius))
+                return;
+        if (count > 0)
+            hints.Add("Ride the wind toward an ice pillar!");
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (RidingWind(pcSlot))
+        {
+            Span<WPos> starts = stackalloc WPos[4];
+            var count = WindStarts(pc, starts);
+            for (var i = 0; i < count; ++i)
+                Arena.AddCircleUnfilled(starts[i], StartRadius, Colors.Safe, 3f);
+        }
     }
 
     public override void OnActorCreated(Actor actor)

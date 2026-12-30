@@ -125,4 +125,46 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Kept Lyuba after combat");
     }
+
+    public static void LunarCry()
+    {
+        WPos center = new(-830, 190);
+        using var f = new Fight(0x319C, 0, 0, center, 975, 778);
+        foreach (var side in new[] { 1, -1 })
+        {
+            var pillar = f.Spawn(0x319E, 0);
+            f.World.Execute(new ActorState.OpSizeChange(pillar.InstanceID, 3));
+            f.Move(pillar, center + new WDir(-15 * side, 12.5f * side));
+        }
+        f.Cast(f.Boss, 23588, 14, 0);
+        var winds = new List<Actor>();
+        foreach (var (x, z) in new[] { (-24, 18), (24, 6), (-24, -6), (24, -18) })
+        {
+            var wind = f.Spawn(0x319D, 0);
+            winds.Add(wind);
+            f.Move(wind, center + new WDir(x, z));
+            f.Cast(wind, 23586, 9, x < 0 ? 90 : -90);
+        }
+        var hints = f.Hints();
+        bool Danger(float x, float z) => hints.ForbiddenZones.Any(a => a.Item1.Contains(center + new WDir(x, z)));
+        Check(hints.ForbiddenZones.Count == 5 && Danger(-16.2f, 12.2f), "Wall-safe wind landing too far from cover");
+        Check(!Danger(19, 9) && !Danger(-19, -9) && Danger(14, 9), "Missing feasible wind lanes");
+        f.Move(f.Player, center + new WDir(-8.9f, 8.1f));
+        hints.Normalize();
+        var nav = NavigationDecision.Build(new(), f.World.CurrentTime, hints, f.Player);
+        Check(nav.Destination != null && nav.TimeToGoal < 8, "Cannot reach wind setup");
+        f.World.Execute(new ActorState.OpStatus(f.Player.InstanceID, 0, new(160, 0, f.World.FutureTime(11), f.Player.InstanceID)));
+        hints = f.Hints();
+        Check(hints.ForbiddenZones.Count == 1 && !Danger(-19, 15.8f) && Danger(19, 9), "Surecast should go straight to cover");
+        f.World.Execute(new ActorState.OpStatus(f.Player.InstanceID, 0, default));
+        f.Step(9);
+        hints = f.Hints();
+        Check(hints.ForbiddenZones.Count == 4, "Late arrival forced an unreachable starting point");
+        foreach (var wind in winds)
+            f.Stop(wind);
+        hints = f.Hints();
+        Check(hints.ForbiddenZones.Count == 1 && !Danger(-19, 15.8f) && Danger(-9, 6), "Did not resume line of sight after wind");
+        f.Stop(f.Boss);
+        f.Empty();
+    }
 }

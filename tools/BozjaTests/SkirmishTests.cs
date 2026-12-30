@@ -289,4 +289,36 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Birds kept module on exit");
     }
+
+    public static void SiciniusProduction()
+    {
+        WPos center = new(-467.9f, -395.2f);
+        using var f = new Fight(0x338C, 1742, 1742, center, 975, 778);
+        f.Cast(f.Boss, 24874, 4, 0);
+        var vanguard = f.Spawn(0x338D, 1742);
+        f.Engage(vanguard);
+        f.Cast(vanguard, 24875, 2.5f, 90);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == vanguard && f.Hints().ForbiddenZones.Count == 2, "Lost a pack during handoff");
+        foreach (var (offset, hit) in new (WDir, bool)[] { (new(29, 2), true), (new(31, 2), false), (new(18, 3), false), (new(-3, 0), true), (new(-5, 0), false) })
+        {
+            var point = center + offset;
+            Check(f.Areas().Any(a => a.Check(point)) == hit && f.Hints().ForbiddenZones.Any(z => z.Item1.Contains(point)) == hit, "Drill/Alarm geometry");
+        }
+        f.Stop(f.Boss);
+        f.Stop(vanguard);
+        f.Cast(vanguard, 24877, 4, 0);
+        var overload = f.Areas().Single();
+        Check(overload.Check(center + 59.Degrees().ToDirection() * 7) && !overload.Check(center + 61.Degrees().ToDirection() * 7)
+            && !overload.Check(center + new WDir(0, 9)), "Overload bounds");
+        f.Stop(vanguard);
+        f.Cast(vanguard, 24876, 4, 0);
+        var helper = f.Spawn(0x233C, 0);
+        f.Cast(helper, 24704, 3, 0, center + new WDir(9, 0));
+        f.Cast(f.Spawn(0x233C, 0), 24705, 3, 0, center + new WDir(58, 0));
+        f.Cast(f.Spawn(0x233C, 1738), 24703, 3, 0, center);
+        Check(f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2, "Air raid not restricted to the encounter");
+        f.Stop(vanguard);
+        f.Stop(helper);
+        f.Empty();
+    }
 }

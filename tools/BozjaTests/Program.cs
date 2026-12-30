@@ -35,7 +35,8 @@ static void Run()
         ("1734 late Lyuba pull, suction cone, stomp and charge distance", SkirmishTests.Lyuba),
         ("CE25 wind landing, surviving pillars, immunity and late arrival", SkirmishTests.LunarCry),
         ("CE27 wave handoff, independent rotating beams, salvo and cleanup", SkirmishTests.MagitekPlatoon),
-        ("1733 packs, simultaneous rings, overlapping lines, target eligibility and wipe", SkirmishTests.PagagaReturns)
+        ("1733 packs, simultaneous rings, overlapping lines, target eligibility and wipe", SkirmishTests.PagagaReturns),
+        ("1742 slasher and vanguard handoff, drill, overload and local air raids", SkirmishTests.SiciniusProduction)
     ];
     foreach (var test in tests)
     {

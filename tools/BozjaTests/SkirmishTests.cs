@@ -819,4 +819,56 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Wrong FATE at the same location");
     }
+
+    public static void ARelicUnleashed()
+    {
+        WPos center = new(199.6f, -357.9f);
+        using var f = new Fight(0x334A, 1737, 1737, center, 975, 778);
+        var helper = f.Spawn(0x335B, 1737);
+        f.Move(f.Player, center + new WDir(58, 0));
+        f.Step(0.1f);
+        f.Move(f.Player, center + new WDir(61, 0));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Failed to disengage");
+        f.Move(f.Player, center + new WDir(36, 0));
+        f.Step(0.1f);
+        f.Cast(helper, 24830, 4, 0, f.Player.Position);
+        Check(f.Areas().Single().Check(f.Player.Position) && f.Hints().ForbiddenZones.Count == 1, "Missed rain outside 30y");
+        f.Stop(helper);
+        var demon = f.Spawn(0x33AE, 1737);
+        f.Engage(demon);
+        f.Cast(demon, 24937, 4, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 8 }, "No Dark Holy");
+        f.Stop(demon);
+        f.Empty();
+        f.Move(f.Player, center + new WDir(0, 5));
+        var lockPoint = center + new WDir(0, 4);
+        f.Cast(f.Boss, 24778, 3.5f, 0, lockPoint);
+        f.Stop(f.Boss);
+        f.Empty();
+        foreach (var (visual, direction) in new[] { (24777u, 0), (24778u, 180) })
+        {
+            f.Cast(f.Boss, visual, 3.5f, 0, lockPoint);
+            var danger = center + direction.Degrees().ToDirection() * 32;
+            var opposite = center - direction.Degrees().ToDirection() * 32;
+            var kb = f.Module.Components.OfType<BossMod.Components.GenericKnockback>().Single().ActiveKnockbacks(0, f.Player)[0];
+            Check(kb.Shape is AOEShapeCircle { Radius: 30 } && f.Areas().Single().Check(danger) && !f.Areas().Single().Check(opposite),
+                "Tsunami inferred direction from the shared ground target");
+            f.Step(3.5f);
+            f.Stop(f.Boss);
+            f.Step(0.075f);
+            f.Strike(visual, 0);
+            f.Step(2.25f);
+            f.Strike(24888, 0);
+            f.Step(6.05f);
+            for (var i = 0; i < 3; ++i)
+            {
+                Check(f.Areas().Single().Check(danger) && f.Hints().ForbiddenZones.Any(z => z.Item1.Contains(danger))
+                    && !f.Hints().ForbiddenZones.Any(z => z.Item1.Contains(opposite)), "Missing or inverted tsunami pulse");
+                f.Strike(i == 0 ? 24781u : 24782u, direction);
+                f.Step(1.07f);
+            }
+            f.Empty();
+        }
+    }
 }

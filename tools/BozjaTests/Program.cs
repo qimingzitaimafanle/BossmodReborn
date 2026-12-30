@@ -46,7 +46,8 @@ static void Run()
         ("CE64 missile timing and order, changing targets, six pulses, cancellation and cleanup", SkirmishTests.FeelingTheBurn),
         ("1600 helper locations, untargetable caster, simultaneous lanes, pack death and overlapping patrols", SkirmishTests.MageCorpsAmbush),
         ("1628 Grand Sword geometry, pack handoff, ally filtering and early despawn", SkirmishTests.SiciniusExperiment),
-        ("1598 swarm priority, protected and idle units, death, patrol cast and FATE switch", SkirmishTests.UnmannedMagitek)
+        ("1598 swarm priority, protected and idle units, death, patrol cast and FATE switch", SkirmishTests.UnmannedMagitek),
+        ("1737 early rain, opposite tsunami casts, three pulses, cancellation and Dark Holy", SkirmishTests.ARelicUnleashed)
     ];
     foreach (var test in tests)
     {

@@ -33,18 +33,21 @@ public enum AID : uint
     Summon = 24835, // Boss->self, 3.0s cast, single-target
     ProteanWave = 24836, // DarkCurrent->self, 4.0s cast, range 40 30-degree cone
     Burst = 24837, // DarkCurrent->self, 4.0s cast, range 20 circle
+    DarkHoly = 24937, // Archaeodemon->self, 4.0s cast, range 8 circle
     Karma = 24936 // Archaeodemon->self, 5.0s cast, range 30 90-degree cone
 }
 
 sealed class ProteanWave(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ProteanWave, new AOEShapeCone(40f, 15f.Degrees()));
 sealed class Burst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Burst, 20f);
 sealed class Karma(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Karma, new AOEShapeCone(30f, 45f.Degrees()));
-sealed class DarkRain(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DarkRain, 8f);
+sealed class DarkHoly(BossModule module) : SkirmishAOE(module, (uint)AID.DarkHoly, new AOEShapeCircle(8f));
+sealed class DarkRain(BossModule module) : SkirmishAOE(module, (uint)AID.DarkRain, new AOEShapeCircle(8f));
 sealed class TideShell(BossModule module) : Components.BaitAwayCast(module, (uint)AID.TideShell, 6f, tankbuster: true, damageType: AIHints.PredictedDamageType.Tankbuster);
 sealed class BrinyTide(BossModule module) : Components.RaidwideCast(module, (uint)AID.BrinyTide);
 
 sealed class Tsunami(BossModule module) : Components.GenericKnockback(module, (uint)AID.TsunamiKnockback)
 {
+    private static readonly AOEShapeCircle _range = new(30f);
     private Knockback[] _kb = [];
 
     public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _kb.Length != 0 && _kb[0].Activation.AddSeconds(2d) > WorldState.CurrentTime ? _kb : [];
@@ -55,8 +58,15 @@ sealed class Tsunami(BossModule module) : Components.GenericKnockback(module, (u
     {
         if (spell.Action.ID is >= (uint)AID.TsunamiVisual1 and <= (uint)AID.TsunamiVisual4)
         {
-            _kb = [new(caster.Position, 15f, Module.CastFinishAt(spell, 2.2d))];
+            _kb = [new(caster.Position, 15f, Module.CastFinishAt(spell, 2.25d), _range)];
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID is >= (uint)AID.TsunamiVisual1 and <= (uint)AID.TsunamiVisual4
+            && !spell.EventHappened && _kb.Length != 0 && _kb[0].Activation > WorldState.FutureTime(2.7d))
+            _kb = [];
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -82,12 +92,31 @@ sealed class TsunamiCone(BossModule module) : Components.GenericAOEs(module)
         if (spell.Action.ID is >= (uint)AID.TsunamiVisual1 and <= (uint)AID.TsunamiVisual4)
         {
             _hits = 0;
-            _aoe = [new(cone, caster.Position.Quantized(), Angle.FromDirection(spell.LocXZ - caster.Position), Module.CastFinishAt(spell, 8.2d))];
+            // Both recorded variants target the same point south of the boss.
+            // 24778 hits north on all three pulses. Other variants retain their
+            // original aim until the first damage helper supplies a rotation.
+            var direction = spell.Action.ID switch
+            {
+                (uint)AID.TsunamiVisual1 => default,
+                (uint)AID.TsunamiVisual2 => 180f.Degrees(),
+                _ => Angle.FromDirection(spell.LocXZ - caster.Position)
+            };
+            _aoe = [new(cone, caster.Position.Quantized(), direction, Module.CastFinishAt(spell, 8.35d))];
         }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        // In the northbound replay the normal finish precedes the event by 74ms.
+        if (spell.Action.ID is >= (uint)AID.TsunamiVisual1 and <= (uint)AID.TsunamiVisual4
+            && !spell.EventHappened && _aoe.Length != 0 && _aoe[0].Activation > WorldState.FutureTime(8.85d))
+            _aoe = [];
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
+        if (_aoe.Length != 0 && spell.Action.ID == (uint)AID.TsunamiKnockback)
+            _aoe[0].Activation = WorldState.FutureTime(6.05d);
         if (_aoe.Length != 0 && spell.Action.ID is (uint)AID.TsunamiFirst or (uint)AID.TsunamiRest)
         {
             ++NumCasts;
@@ -97,21 +126,22 @@ sealed class TsunamiCone(BossModule module) : Components.GenericAOEs(module)
             }
             else
             {
-                _aoe[0].Activation = WorldState.FutureTime(1.1d);
+                _aoe[0].Rotation = spell.Rotation;
+                _aoe[0].Activation = WorldState.FutureTime(1.07d);
             }
         }
     }
 }
 
-sealed class ARelicUnleashedStates : StateMachineBuilder
+sealed class ARelicUnleashedStates : BozjaSkirmishStates
 {
     public ARelicUnleashedStates(BossModule module) : base(module)
     {
-        TrivialPhase()
-            .WithNorthernPatrols()
+        SkirmishPhase()
             .ActivateOnEnter<ProteanWave>()
             .ActivateOnEnter<Burst>()
             .ActivateOnEnter<Karma>()
+            .ActivateOnEnter<DarkHoly>()
             .ActivateOnEnter<DarkRain>()
             .ActivateOnEnter<TideShell>()
             .ActivateOnEnter<BrinyTide>()
@@ -121,30 +151,9 @@ sealed class ARelicUnleashedStates : StateMachineBuilder
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "The Combat Reborn Team (LTS)", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 778u, NameID = 1737u)]
-public sealed class ARelicUnleashed(WorldState ws, Actor primary) : OpenWorldFate(ws, primary)
+public sealed class ARelicUnleashed(WorldState ws, Actor primary)
+    : BozjaSkirmish(ws, primary, 778, 1737, new(199.6f, -357.9f),
+        [(uint)OID.Boss, (uint)OID.Archaeodemon, (uint)OID.Gilbrisbert], (uint)OID.Archaeodemon)
 {
-    private static readonly uint[] adds = [(uint)OID.Gilbrisbert, (uint)OID.Archaeodemon];
-
-    protected override void DrawEnemies(int pcSlot, Actor pc)
-    {
-        Arena.Actor(PrimaryActor);
-        Arena.Actors(this, adds);
-    }
-
-    protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        base.CalculateModuleAIHints(slot, actor, assignment, hints);
-        var count = hints.PotentialTargets.Count;
-        for (var i = 0; i < count; ++i)
-        {
-            var e = hints.PotentialTargets[i];
-            e.Priority = e.Actor.OID switch
-            {
-                (uint)OID.Archaeodemon => 2,
-                (uint)OID.Boss or (uint)OID.Gilbrisbert => 1,
-                _ when e.Actor.InCombat => 0,
-                _ => AIHints.Enemy.PriorityUndesirable
-            };
-        }
-    }
+    protected override bool CanAnchor(Actor actor) => actor.OID == (uint)OID.Boss && base.CanAnchor(actor);
 }

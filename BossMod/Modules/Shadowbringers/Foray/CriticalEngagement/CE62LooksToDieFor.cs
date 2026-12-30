@@ -1,4 +1,4 @@
-﻿namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE62LooksToDieFor;
+namespace BossMod.Shadowbringers.Foray.CriticalEngagement.CE62LooksToDieFor;
 
 public enum OID : uint
 {
@@ -160,18 +160,71 @@ sealed class Burn(BossModule module) : Components.GenericAOEs(module)
 
     public override void OnActorModelStateChange(Actor actor, byte modelState, byte animState1, byte animState2)
     {
-        if (actor.OID == (uint)OID.BallOfFire && animState1 == 1)
+        if (actor.OID == (uint)OID.BallOfFire && animState1 == 1 && Find(actor.InstanceID) < 0)
+            Add(actor, WorldState.FutureTime(5d));
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.Burn)
         {
-            _aoes.Add(new(_shape, actor.Position.Quantized(), default, WorldState.FutureTime(5d)));
+            // The model change gives an early warning. Use the cast when joining
+            // late and to refine the prediction without duplicating the ball.
+            Remove(caster.InstanceID);
+            Add(caster, Module.CastFinishAt(spell));
+        }
+    }
+
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.Burn && !spell.EventHappened)
+        {
+            var index = Find(caster.InstanceID);
+            if (index >= 0 && _aoes[index].Activation > WorldState.FutureTime(0.25d))
+                _aoes.RemoveAt(index);
         }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
+        // Balls in the same wave can resolve out of animation order.
         if (spell.Action.ID == (uint)AID.Burn)
-        {
+            Remove(caster.InstanceID);
+    }
+
+    public override void OnActorDestroyed(Actor actor)
+    {
+        if (actor.OID == (uint)OID.BallOfFire)
+            Remove(actor.InstanceID);
+    }
+
+    public override void Update()
+    {
+        while (_aoes.Count != 0 && _aoes[0].Activation.AddSeconds(1d) < WorldState.CurrentTime)
             _aoes.RemoveAt(0);
-        }
+    }
+
+    private void Add(Actor actor, DateTime activation)
+    {
+        var index = _aoes.Count;
+        while (index > 0 && _aoes[index - 1].Activation > activation)
+            --index;
+        _aoes.Insert(index, new(_shape, actor.Position.Quantized(), default, activation, actorID: actor.InstanceID));
+    }
+
+    private int Find(ulong id)
+    {
+        for (var i = 0; i < _aoes.Count; ++i)
+            if (_aoes[i].ActorID == id)
+                return i;
+        return -1;
+    }
+
+    private void Remove(ulong id)
+    {
+        var index = Find(id);
+        if (index >= 0)
+            _aoes.RemoveAt(index);
     }
 }
 

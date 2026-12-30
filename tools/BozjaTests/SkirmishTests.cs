@@ -899,4 +899,54 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Stale escort");
     }
+
+    public static void LooksToDieFor()
+    {
+        WPos center = new(-200, -580);
+        using var f = new Fight(0x31C9, 0, 0, center, 975, 778);
+        var a = f.Spawn(0x31CB, 0);
+        var b = f.Spawn(0x31CB, 0);
+        var c = f.Spawn(0x31CB, 0);
+        f.Move(a, center + new WDir(-11, 0));
+        f.Move(b, center + new WDir(11, 0));
+        f.Move(c, center + new WDir(0, 11));
+        void Mark(Actor ball, byte state = 0)
+            => f.World.Execute(new ActorState.OpModelState(ball.InstanceID, new(state, 1, 0)));
+        void Resolve(Actor ball)
+        {
+            f.World.Execute(new ActorState.OpCastEvent(ball.InstanceID, new(new(ActionType.Spell, 23976), ball.InstanceID, 0, 1, default, 0, 0, default)));
+            f.Step(0.001f);
+        }
+
+        Mark(a);
+        Mark(b);
+        Mark(b, 1);
+        Check(f.Areas().Length == 2, "Missing or duplicated model-state prediction");
+        f.Step(2);
+        Mark(c);
+        Check(f.Areas().Length == 2, "Later wave obscured the active wave");
+        f.Step(2);
+        f.Cast(a, 23976, 1, 0);
+        f.Cast(b, 23976, 1, 0);
+        f.Step(1);
+        Resolve(b);
+        Check(f.Areas().Single().Check(a.Position) && !f.Areas().Single().Check(b.Position)
+            && f.Hints().ForbiddenZones.Single().Item1.Contains(a.Position), "Burn removed the wrong ball");
+        Resolve(b);
+        Check(f.Areas().Single().Check(a.Position), "Duplicate event consumed another ball");
+        f.Step(0.039f);
+        Resolve(a);
+        Check(f.Areas().Single().Check(c.Position), "Missing second wave");
+        f.Stop(a);
+        f.Stop(b);
+        Resolve(c);
+        f.Empty();
+        f.Cast(a, 23976, 1, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 8 }, "Missed cast on late join");
+        f.Stop(a);
+        f.Empty();
+        Mark(b, 2);
+        f.Step(6.1f);
+        f.Empty();
+    }
 }

@@ -48,7 +48,8 @@ static void Run()
         ("1628 Grand Sword geometry, pack handoff, ally filtering and early despawn", SkirmishTests.SiciniusExperiment),
         ("1598 swarm priority, protected and idle units, death, patrol cast and FATE switch", SkirmishTests.UnmannedMagitek),
         ("1737 early rain, opposite tsunami casts, three pulses, cancellation and Dark Holy", SkirmishTests.ARelicUnleashed),
-        ("1601 escort, ground lasers, dead members and unrelated field enemies", SkirmishTests.MoreMachineNowThanMan)
+        ("1601 escort, ground lasers, dead members and unrelated field enemies", SkirmishTests.MoreMachineNowThanMan),
+        ("CE62 staggered Burn waves, out-of-order hits, duplicate events and cleanup", SkirmishTests.LooksToDieFor)
     ];
     foreach (var test in tests)
     {

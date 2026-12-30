@@ -45,7 +45,8 @@ static void Run()
         ("CE61 satellite laser at both edges, cancellation, helper cleanup and targetless navigation", SkirmishTests.MagitekSatelliteLasers),
         ("CE64 missile timing and order, changing targets, six pulses, cancellation and cleanup", SkirmishTests.FeelingTheBurn),
         ("1600 helper locations, untargetable caster, simultaneous lanes, pack death and overlapping patrols", SkirmishTests.MageCorpsAmbush),
-        ("1628 Grand Sword geometry, pack handoff, ally filtering and early despawn", SkirmishTests.SiciniusExperiment)
+        ("1628 Grand Sword geometry, pack handoff, ally filtering and early despawn", SkirmishTests.SiciniusExperiment),
+        ("1598 swarm priority, protected and idle units, death, patrol cast and FATE switch", SkirmishTests.UnmannedMagitek)
     ];
     foreach (var test in tests)
     {

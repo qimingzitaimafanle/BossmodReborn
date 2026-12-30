@@ -778,4 +778,45 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Last colossus left combat");
     }
+
+    public static void UnmannedMagitek()
+    {
+        WPos center = new(273.6f, 729.9f);
+        using var f = new Fight(0x2F0C, 1598, 1598, center);
+        var next = f.Spawn(0x2F0C, 1598);
+        var idle = f.Spawn(0x2F0C, 1598);
+        var nearby = f.Spawn(0x2E1C, 0);
+        var other = f.Spawn(0x2F0C, 1600);
+        var protectedUnit = f.Spawn(0x2F0C, 1598);
+        f.Engage(next);
+        f.Engage(other);
+        f.Engage(nearby);
+        f.Engage(protectedUnit);
+        AIHints Targets()
+        {
+            var hints = new AIHints();
+            foreach (var actor in new[] { f.Boss, next, idle, nearby, other, protectedUnit })
+                hints.PotentialTargets.Add(new(actor, actor == protectedUnit ? AIHints.Enemy.PriorityInvincible : 0, false));
+            f.Module.CalculateAIHints(0, f.Player, default, hints);
+            return hints;
+        }
+        var list = Targets().PotentialTargets;
+        Check(f.ActiveCount == 1 && list[0].Priority == 1 && list[1].Priority == 1 && list[2].Priority == 0 && list[3].Priority == 0
+            && list[4].Priority == 0 && list[5].Priority == AIHints.Enemy.PriorityInvincible, "Incorrect pack targets");
+        f.Strike(21240, 90);
+        f.Empty();
+        f.Cast(nearby, 21241, 3, 0);
+        f.World.Execute(new ActorState.OpDead(f.Boss.InstanceID, true));
+        f.Step(0.1f);
+        Check(f.Module.GetDefaultTarget(0) == next && f.Areas().Single().ActorID == nearby.InstanceID
+            && Targets().ForbiddenZones.Count == 1, "Missing patrol or surviving Slasher");
+        f.Stop(nearby);
+        f.Empty();
+        f.World.Execute(new ClientState.OpActiveFateChange(default));
+        f.Step(0.1f);
+        Check(Targets().PotentialTargets.All(e => e.Priority <= 0), "Promoted a target after losing sync");
+        f.World.Execute(new ClientState.OpActiveFateChange(new(1600, center.ToVec3(), 50, 0, 0, 0)));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Wrong FATE at the same location");
+    }
 }

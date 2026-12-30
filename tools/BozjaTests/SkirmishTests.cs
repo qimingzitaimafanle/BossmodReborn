@@ -60,4 +60,36 @@ static class SkirmishTests
         pack.Cast(second, 24768, 3, 0);
         Check(pack.ActiveCount == 1 && pack.Areas().Length == 1, "Idle member masked the active pack");
     }
+
+    public static void LovroRematch()
+    {
+        WPos center = new(-345.1f, -552.8f);
+        using var f = new Fight(0x33A1, 1741, 1741, center, 975, 778);
+        var black = f.Spawn(0x3384, 1741);
+        var white = f.Spawn(0x3383, 1741);
+        var second = f.Spawn(0x3383, 1741);
+        f.Cast(black, 24986, 5, 0);
+        f.Cast(white, 24985, 4.5f, 90);
+        f.Cast(second, 24985, 4.5f, 0);
+        var zones = f.Hints().ForbiddenZones;
+        Check(zones.Count == 3 && f.Areas().Length == 3, "Overlapping white and black mana");
+        foreach (var (offset, hazard) in new (WDir, bool)[] { (new(6, 6), false), (new(8, 8), true), (new(15, 15), false),
+            (new(39, 1), true), (new(1, 39), true), (new(39, 3), false), (new(1, 41), false) })
+        {
+            var point = center + offset;
+            Check(zones.Any(z => z.Item1.Contains(point)) == hazard && f.Areas().Any(a => a.Check(point)) == hazard, "Wrong mana geometry");
+        }
+        f.Stop(white);
+        Check(f.Areas().Length == 2, "Lost second mana line on cancel");
+        f.Stop(black);
+        f.Stop(second);
+        f.Empty();
+        f.Cast(f.Boss, 24943, 2.5f, 0, center + new WDir(9, 0));
+        Check(!f.Areas().Single().Check(center), "Puncture followed the boss");
+        f.Stop(f.Boss);
+        f.Cast(f.Boss, 24935, 10, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 15 }, "Late cataclysm");
+        f.Stop(f.Boss);
+        f.Empty();
+    }
 }

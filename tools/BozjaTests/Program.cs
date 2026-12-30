@@ -30,7 +30,8 @@ static void Run()
         ("Cross overlap prefers a safe corner for the next swing without adding a forbidden sector", CrossOverlap),
         ("Cacus death during windup, live fire cast and late entry", Handoff),
         ("FATE identity, range, return and reset", Reset),
-        ("1735 meteor falloff, overlapping birds, handoff and exit", SkirmishTests.Daguza)
+        ("1735 meteor falloff, overlapping birds, handoff and exit", SkirmishTests.Daguza),
+        ("1741 mana lines, ring safe pocket, Puncture and late Cataclysm", SkirmishTests.LovroRematch)
     ];
     foreach (var test in tests)
     {

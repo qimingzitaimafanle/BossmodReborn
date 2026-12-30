@@ -167,4 +167,87 @@ static class SkirmishTests
         f.Stop(f.Boss);
         f.Empty();
     }
+
+    public static void MagitekPlatoon()
+    {
+        WPos center = new(-310, -422);
+        using var f = new Fight(0x1EB178, 0, 0, center, 975, 778);
+        void Hit(Actor source, uint aid)
+        {
+            f.World.Execute(new ActorState.OpCastEvent(source.InstanceID, new(new(ActionType.Spell, aid), source.InstanceID, 0, 1, default, 0, 0, default)));
+            f.Step(0.001f);
+        }
+        var infantry = f.Spawn(0x31B9, 0);
+        f.Engage(infantry);
+        f.World.Execute(new ActorState.OpDead(infantry.InstanceID, true));
+        f.Step(6);
+        Check(f.ActiveCount == 1, "Lost the encounter between waves");
+        var satellite = f.Spawn(0x31BD, 0);
+        f.Engage(satellite);
+        f.Cast(satellite, 23799, 6, 0, center + new WDir(0, -10));
+        Check(f.Areas().Single().Check(center + new WDir(9, -9)) && !f.Areas().Single().Check(center + new WDir(0, 11)), "Cubic Ray offset");
+        f.Stop(satellite);
+        var first = f.Spawn(0x31BE, 0);
+        var other = f.Spawn(0x31BE, 0);
+        f.World.Execute(new ActorState.OpIcon(first.InstanceID, 157, first.InstanceID));
+        f.Cast(first, 22828, 8, 90);
+        f.Cast(other, 22828, 8, 0);
+        f.World.Execute(new ActorState.OpIcon(other.InstanceID, 156, other.InstanceID));
+        f.Step(0.01f);
+        Check(f.Areas().Length == 4 && f.Hints().ForbiddenZones.Count == 2, "Preview blocked current safe space");
+        f.Step(7.99f);
+        Hit(first, 22828);
+        f.Stop(first);
+        f.Stop(other);
+        for (var i = 1; i <= 9; ++i)
+        {
+            var angle = 90 + i * 10;
+            var beam = f.Areas().Single(a => a.Risky);
+            Check(beam.ActorID == first.InstanceID && beam.Rotation.AlmostEqual(angle.Degrees(), 0.002f), "Beam desynchronized on cancel");
+            f.Step(0.95f);
+            f.Cast(first, 23803, 0.48f, angle);
+            f.Step(0.48f);
+            Hit(first, 23803);
+            f.Stop(first);
+        }
+        f.Empty();
+        var kampe = f.Spawn(0x31BF, 0);
+        var front = f.Spawn(0x233C, 0);
+        var rear = f.Spawn(0x233C, 0);
+        f.Engage(kampe);
+        f.Cast(kampe, 23806, 5, 0);
+        Check(f.Hints().PredictedDamage.Count == 1 && f.Hints().ForbiddenZones.Count == 0, "Electromagnetic Field is raidwide");
+        f.Step(5);
+        Hit(kampe, 23806);
+        f.Stop(kampe);
+        Check(f.Hints().PredictedDamage.Count == 1, "Field lost during visual delay");
+        f.Step(1.3f);
+        Hit(front, 24222);
+        Hit(rear, 24222);
+        Check(f.Hints().PredictedDamage.Count == 0, "Field lingered");
+        f.Cast(front, 23808, 5, 0);
+        f.Cast(rear, 23810, 5, 180);
+        f.Step(5);
+        Hit(front, 23808);
+        Hit(rear, 23810);
+        f.Stop(front);
+        f.Stop(rear);
+        for (var i = 0; i < 6; ++i)
+        {
+            var zones = f.Hints().ForbiddenZones;
+            Check(zones.Count == 2 && zones.Any(z => z.Item1.Contains(center + new WDir(0, -21.5f)))
+                && !zones.Any(z => z.Item1.Contains(center + new WDir(0, 21.5f))), "Lost rear firing direction or range");
+            f.Step(1.065f);
+            Hit(front, 23809);
+            Hit(rear, 23811);
+        }
+        f.Empty();
+        f.Cast(first, 23803, 0.5f, 45);
+        Check(f.Areas().Length == 1, "Late laser should have no speculative sequence");
+        f.Step(1.2f);
+        f.Empty();
+        f.Move(f.Player, center + new WDir(38, 0));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Did not release on exit");
+    }
 }

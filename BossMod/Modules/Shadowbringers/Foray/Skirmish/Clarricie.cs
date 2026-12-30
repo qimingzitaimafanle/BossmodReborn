@@ -70,11 +70,11 @@ sealed class LastEffort(BossModule module) : Components.CastInterruptHint(module
     }
 }
 
-sealed class ClarricieStates : StateMachineBuilder
+sealed class ClarricieStates : BozjaSkirmishStates
 {
     public ClarricieStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<TrunkTawse>()
             .ActivateOnEnter<AncientStone>()
             .ActivateOnEnter<BloodCyclone>()

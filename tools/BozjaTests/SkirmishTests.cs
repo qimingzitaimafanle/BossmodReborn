@@ -360,6 +360,12 @@ static class SkirmishTests
         f.Stop(beast);
         f.Stop(other);
         f.Empty();
+        f.World.Execute(new ActorState.OpDead(beast.InstanceID, true));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 1 && f.Module.GetDefaultTarget(0) == other, "Dead representative masked the live beast");
+        f.Cast(other, 21198, 3, 0, center + new WDir(-5, 0));
+        Check(f.Areas().Length == 1 && f.Hints().ForbiddenZones.Count == 1, "Missing Fire II before corpse disappears");
+        f.Stop(other);
         f.Step(25);
         f.Cast(other, 21197, 3, 90);
         Check(f.Areas().Single().Check(center + new WDir(7, 0)), "Tail cast missing");

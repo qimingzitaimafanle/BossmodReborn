@@ -19,11 +19,11 @@ sealed class DrillCannons(BossModule module) : SkirmishAOE(module, (uint)AID.Dri
 sealed class Discharge(BossModule module) : SkirmishAOE(module, (uint)AID.Discharge, new AOEShapeCircle(4f));
 sealed class Overload(BossModule module) : SkirmishAOE(module, (uint)AID.Overload, new AOEShapeCone(8f, 60f.Degrees()));
 
-sealed class SiciniusProductionStates : StateMachineBuilder
+sealed class SiciniusProductionStates : BozjaSkirmishStates
 {
     public SiciniusProductionStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<Alarm>()
             .ActivateOnEnter<DrillCannons>()
             .ActivateOnEnter<Discharge>()

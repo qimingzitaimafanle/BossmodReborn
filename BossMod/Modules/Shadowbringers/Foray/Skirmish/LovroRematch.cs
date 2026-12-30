@@ -25,11 +25,11 @@ sealed class WhiteManaWave(BossModule module) : SkirmishAOE(module, (uint)AID.Wh
 sealed class BlackManaWave(BossModule module) : SkirmishAOE(module, (uint)AID.BlackManaWave, new AOEShapeDonut(10f, 20f));
 sealed class Jolt(BossModule module) : Components.SingleTargetCast(module, (uint)AID.Jolt, "Jolt");
 
-sealed class LovroRematchStates : StateMachineBuilder
+sealed class LovroRematchStates : BozjaSkirmishStates
 {
     public LovroRematchStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<Lovro.Prey>()
             .ActivateOnEnter<Veraero>()
             .ActivateOnEnter<Verthunder>()

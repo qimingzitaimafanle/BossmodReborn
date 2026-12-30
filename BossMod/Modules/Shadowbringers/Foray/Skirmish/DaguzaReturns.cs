@@ -35,11 +35,11 @@ sealed class ChocoMeteor(BossModule module) : SkirmishAOE(module, (uint)AID.Choc
     }
 }
 
-sealed class DaguzaReturnsStates : StateMachineBuilder
+sealed class DaguzaReturnsStates : BozjaSkirmishStates
 {
     public DaguzaReturnsStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<Lunge>()
             .ActivateOnEnter<ChocoComet>()
             .ActivateOnEnter<ChocoCometBoss>()

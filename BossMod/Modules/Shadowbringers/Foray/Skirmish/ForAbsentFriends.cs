@@ -36,11 +36,11 @@ sealed class TacticalWater(BossModule module) : SkirmishAOE(module, (uint)AID.Ta
 sealed class CatchingClaws(BossModule module) : SkirmishAOE(module, (uint)AID.CatchingClaws, new AOEShapeCone(9f, 45f.Degrees()));
 sealed class FireII(BossModule module) : SkirmishAOE(module, (uint)AID.FireII, new AOEShapeCircle(5f));
 
-sealed class ForAbsentFriendsStates : StateMachineBuilder
+sealed class ForAbsentFriendsStates : BozjaSkirmishStates
 {
     public ForAbsentFriendsStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<MarchingBreath>()
             .ActivateOnEnter<TacticalTornado>()
             .ActivateOnEnter<TacticalAero>()

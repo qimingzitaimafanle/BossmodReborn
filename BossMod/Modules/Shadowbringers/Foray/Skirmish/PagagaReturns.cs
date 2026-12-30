@@ -77,11 +77,11 @@ sealed class BeastOrder(BossModule module) : BossComponent(module)
     }
 }
 
-sealed class PagagaReturnsStates : StateMachineBuilder
+sealed class PagagaReturnsStates : BozjaSkirmishStates
 {
     public PagagaReturnsStates(BossModule module) : base(module)
     {
-        TrivialPhase()
+        SkirmishPhase()
             .ActivateOnEnter<BloodCyclone>()
             .ActivateOnEnter<BestialRage>()
             .ActivateOnEnter<Freefall>()

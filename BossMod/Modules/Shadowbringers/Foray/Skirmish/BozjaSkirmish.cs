@@ -11,7 +11,7 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
     {
         var current = WorldState.Client.ActiveFate.ID;
         if (WorldState.CurrentCFCID != zone || current != 0 && current != fate
-            || PrimaryActor.FateID != fate || PrimaryActor.IsAlly || PrimaryActor.IsDeadOrDestroyed
+            || PrimaryActor.FateID != fate || PrimaryActor.IsAlly
             || Raid.Player()?.Position.InCircle(Center, radius) != true)
             return false;
 
@@ -22,6 +22,16 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
                 if (Engaged(actor))
                     return oid == PrimaryActor.OID;
         return false;
+    }
+
+    public override Actor? GetDefaultTarget(int slot)
+    {
+        if (Engaged(PrimaryActor))
+            return PrimaryActor;
+        foreach (var actor in Enemies(PrimaryActor.OID))
+            if (Engaged(actor))
+                return actor;
+        return null;
     }
 
     protected override bool CheckPull() => InEncounter(50f);
@@ -45,6 +55,14 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
                 if (Engaged(enemy))
                     Arena.Actor(enemy);
     }
+}
+
+// The manager can retain a dead representative for several seconds while
+// its pack is still fighting. Let CheckReset end this phase when the pack
+// disengages instead of ending it at the first individual death.
+abstract class BozjaSkirmishStates(BossModule module) : StateMachineBuilder(module)
+{
+    protected Phase SkirmishPhase() => SimplePhase(0, id => SimpleState(id, 10000f, "Skirmish"), "Skirmish");
 }
 
 // The same spell can be cast in a nearby skirmish. Keep cast geometry and

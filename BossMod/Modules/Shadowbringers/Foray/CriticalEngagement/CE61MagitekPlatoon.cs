@@ -20,6 +20,7 @@ public enum AID : uint
     CubicRay = 23799,
     Napalm = 23800,
     MagitekBarrage = 22828,
+    MagitekBarrageAlt = 23802,
     MagitekBarrageRepeat = 23803,
     HighPowerLaser = 23804,
     ElectromagneticField = 23806,
@@ -28,7 +29,8 @@ public enum AID : uint
     SalvoFrontRepeat = 23809,
     SalvoRear = 23810,
     SalvoRearRepeat = 23811,
-    SatelliteLaser = 23813
+    SatelliteLaser = 23813,
+    SatelliteLaserRepeat = 23814
 }
 
 sealed class TerminusEst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TerminusEst, new AOEShapeRect(50f, 4f));
@@ -58,6 +60,85 @@ sealed class SatelliteLaser(BossModule module) : Components.SimpleAOEs(module, (
     }
 }
 
+// Each edge helper continues through the arena after its first cast lands.
+// Both waves can be visible at once; only advance the helper that actually hit.
+sealed class SatelliteLaserSweep(BossModule module) : Components.GenericAOEs(module)
+{
+    private const double Interval = 1.08d;
+    private static readonly AOEShapeCircle _circle = new(6f);
+    private sealed class Sweep(ulong id, WPos next, WDir advance, DateTime activation)
+    {
+        public readonly ulong ID = id;
+        public WPos Next = next;
+        public readonly WDir Advance = advance;
+        public DateTime Activation = activation;
+        public int Remaining = 5;
+    }
+
+    private readonly List<Sweep> _sweeps = [with(5)];
+    private readonly List<AOEInstance> _visible = [with(10)];
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (caster is not { OID: (uint)OID.Helper, IsAlly: false })
+            return;
+        var id = caster.InstanceID;
+        if (spell.Action.ID == (uint)AID.SatelliteLaser && caster.CastInfo is { Action.ID: (uint)AID.SatelliteLaser } cast
+            && cast.LocXZ.InSquare(Module.Center, 20.1f))
+        {
+            var step = cast.Rotation.ToDirection() * 8f;
+            Remove(id);
+            _sweeps.Add(new(id, cast.LocXZ + step, step, WorldState.FutureTime(Interval)));
+        }
+        else if (spell.Action.ID == (uint)AID.SatelliteLaserRepeat)
+        {
+            for (var i = _sweeps.Count - 1; i >= 0; --i)
+            {
+                var sweep = _sweeps[i];
+                if (sweep.ID != id || !sweep.Next.AlmostEqual(spell.TargetXZ, 0.25f))
+                    continue;
+                if (--sweep.Remaining == 0)
+                    _sweeps.RemoveAt(i);
+                else
+                {
+                    sweep.Next = spell.TargetXZ + sweep.Advance;
+                    sweep.Activation = WorldState.FutureTime(Interval);
+                }
+                return;
+            }
+        }
+    }
+
+    public override void OnActorDestroyed(Actor actor) => Remove(actor.InstanceID);
+
+    private void Remove(ulong id)
+    {
+        for (var i = _sweeps.Count - 1; i >= 0; --i)
+            if (_sweeps[i].ID == id)
+                _sweeps.RemoveAt(i);
+    }
+
+    public override void Update()
+    {
+        _visible.Clear();
+        for (var i = _sweeps.Count - 1; i >= 0; --i)
+        {
+            var sweep = _sweeps[i];
+            if (WorldState.CurrentTime > sweep.Activation.AddSeconds(0.45d)
+                || WorldState.Actors.Find(sweep.ID) is not { IsDeadOrDestroyed: false })
+            {
+                _sweeps.RemoveAt(i);
+                continue;
+            }
+            if (sweep.Remaining > 1)
+                _visible.Add(new(_circle, sweep.Next + sweep.Advance, default, sweep.Activation.AddSeconds(Interval), Colors.AOE, actorID: sweep.ID));
+            _visible.Add(new(_circle, sweep.Next, default, sweep.Activation, Colors.Danger, actorID: sweep.ID));
+        }
+    }
+
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectionsMarshal.AsSpan(_visible);
+}
+
 sealed class ElectromagneticField(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.ElectromagneticField, (uint)AID.ElectromagneticFieldAOE, 1.3d)
 {
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
@@ -80,6 +161,7 @@ sealed class Barrage(BossModule module) : Components.GenericAOEs(module)
 {
     private sealed class Volley(AOEInstance first, uint action, uint repeat, int remaining, double interval)
     {
+        public Func<WPos, float>? Goal;
         public AOEInstance Next = first;
         public uint Action = action;
         public readonly uint Repeat = repeat;
@@ -93,6 +175,24 @@ sealed class Barrage(BossModule module) : Components.GenericAOEs(module)
     private static readonly AOEShapeRect _laser = new(60f, 4f);
     private static readonly AOEShapeRect _front = new(21f, 5f);
     private static readonly AOEShapeRect _rear = new(22f, 5f);
+
+    // Start on the side the beam rotates away from. This is only a preference
+    // while the opener is casting, so a late arrival can still use the near side.
+    private static Func<WPos, float> OpeningGoal(WPos origin, Angle rotation, Angle step)
+    {
+        var dir = rotation.ToDirection();
+        var side = step.Rad > 0f ? dir.OrthoR() : dir.OrthoL();
+        return p => (p - origin).Dot(side) >= 4.75f ? 0.6f : 0f;
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        foreach (var volley in _volleys)
+            if (volley.Action is (uint)AID.MagitekBarrage or (uint)AID.MagitekBarrageAlt
+                && _steps.TryGetValue(volley.Next.ActorID, out var step))
+                hints.GoalZones.Add(volley.Goal ??= OpeningGoal(volley.Next.Origin, volley.Next.Rotation, step));
+    }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
@@ -112,6 +212,7 @@ sealed class Barrage(BossModule module) : Components.GenericAOEs(module)
         switch ((AID)spell.Action.ID)
         {
             case AID.MagitekBarrage:
+            case AID.MagitekBarrageAlt:
                 Remove(id);
                 _volleys.Add(new(Make(_laser, spell.LocXZ, spell.Rotation, activation, id), spell.Action.ID, (uint)AID.MagitekBarrageRepeat, 10, 1.43d));
                 break;
@@ -163,7 +264,7 @@ sealed class Barrage(BossModule module) : Components.GenericAOEs(module)
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
-        if (!spell.EventHappened && (AID)spell.Action.ID is AID.MagitekBarrage or AID.MagitekBarrageRepeat or AID.SalvoFront or AID.SalvoRear)
+        if (!spell.EventHappened && (AID)spell.Action.ID is AID.MagitekBarrage or AID.MagitekBarrageAlt or AID.MagitekBarrageRepeat or AID.SalvoFront or AID.SalvoRear)
             Clear(caster.InstanceID);
     }
 
@@ -217,6 +318,7 @@ sealed class CE61MagitekPlatoonStates : StateMachineBuilder
             .ActivateOnEnter<Barrage>()
             .ActivateOnEnter<HighPowerLaser>()
             .ActivateOnEnter<SatelliteLaser>()
+            .ActivateOnEnter<SatelliteLaserSweep>()
             .ActivateOnEnter<ElectromagneticField>()
             .Raw.Update = () => module.PrimaryActor.IsDestroyed;
     }

@@ -1031,4 +1031,77 @@ static class SkirmishTests
         Check(charge.ActiveBaits.Count == 0, "Stale Raw Steel tether");
         f.Empty();
     }
+
+    public static void MagitekBarrageAndSweep()
+    {
+        WPos center = new(-310, -422);
+        using var f = new Fight(0x1EB178, 0, 0, center, 975, 778);
+        void Hit(Actor source, uint aid, WPos target)
+        {
+            f.World.Execute(new ActorState.OpCastEvent(source.InstanceID, new(new(ActionType.Spell, aid), source.InstanceID, 0, 1, target.ToVec3(), 0, 0, default)));
+            f.Step(0.001f);
+        }
+        var south = f.Spawn(0x31BE, 0);
+        var east = f.Spawn(0x31BE, 0);
+        f.Engage(south);
+        f.World.Execute(new ActorState.OpIcon(south.InstanceID, 157, south.InstanceID));
+        f.World.Execute(new ActorState.OpIcon(east.InstanceID, 156, east.InstanceID));
+        f.Cast(south, 22828, 8, 180, center + new WDir(0, 23));
+        f.Cast(east, 23802, 8, -90, center + new WDir(23, 0));
+        var position = center + new WDir(-6.35f, 0.43f);
+        var risky = f.Areas().Where(a => a.Risky).ToArray();
+        Check(risky.Length == 2 && f.Hints().ForbiddenZones.Count == 2
+            && risky.Single(a => a.Check(position)).ActorID == east.InstanceID, "Missed alternate opener hitting the west side");
+        f.Move(f.Player, position);
+        var hints = f.Hints();
+        hints.Normalize();
+        var nav = NavigationDecision.Build(new(), f.World.CurrentTime, hints, f.Player);
+        Check(hints.GoalZones.Count == 2 && nav.Destination is WPos safe && safe.X > center.X + 4 && safe.Z > center.Z + 4
+            && safe.InCircle(center, 10), "Chased the rotating intersection towards the wall");
+        f.Step(8);
+        Hit(east, 23802, default);
+        f.Stop(east);
+        f.Stop(south);
+        Check(f.Areas().Single(a => a.Risky).Rotation.AlmostEqual((-100).Degrees(), 0.002f), "Alternate opener lost its negative rotation");
+        Check(f.Hints().GoalZones.Count == 0, "Opener preference survived the first shot");
+        f.Step(2);
+        f.Empty();
+        f.Cast(east, 23802, 8, -90, center + new WDir(23, 0));
+        f.Stop(east);
+        f.Empty();
+
+        var boss = f.Spawn(0x31BF, 0);
+        f.Engage(boss);
+        var left = f.Spawn(0x233C, 0);
+        var right = f.Spawn(0x233C, 0);
+        WPos a = center + new WDir(-20, 0), b = center + new WDir(20, 8);
+        f.Cast(left, 23813, 6, 90, a);
+        f.Cast(right, 23813, 6, -90, b);
+        f.Step(6);
+        Hit(left, 23813, default);
+        f.Stop(left);
+        Hit(right, 23813, default);
+        f.Stop(right);
+        Hit(left, 23814, b);
+        for (var i = 1; i <= 5; ++i)
+        {
+            var ahead = new WDir(i * 8, 0);
+            var zones = f.Areas();
+            Check(zones.Count(q => q.ActorID == left.InstanceID && q.Origin.AlmostEqual(a + ahead, 0.05f)) == 1
+                && zones.Count(q => q.ActorID == right.InstanceID && q.Origin.AlmostEqual(b - ahead, 0.05f)) == 1
+                && zones.All(q => q.Shape is AOEShapeCircle { Radius: 6 }) && f.Hints().ForbiddenZones.Count == zones.Length,
+                "The two satellite rows did not advance independently");
+            f.Step(1.078f);
+            Hit(left, 23814, a + ahead);
+            Hit(left, 23814, a + ahead);
+            Hit(right, 23814, b - ahead);
+        }
+        f.Empty();
+        f.Cast(left, 23813, 6, 90, a);
+        f.Step(6);
+        Hit(left, 23813, default);
+        f.Stop(left);
+        f.Step(1.6f);
+        f.Empty();
+    }
 }

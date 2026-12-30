@@ -52,7 +52,8 @@ static void Run()
         ("CE62 staggered Burn waves, out-of-order hits, duplicate events and cleanup", SkirmishTests.LooksToDieFor),
         ("1626 cancel a concurrent patrol spin without altering Grand Sword or its melee corner", SkirmishTests.PatrolDuringGrandSword),
         ("1735 overlapping golem slams after the last chocobo dies, ground casts and cancellation", SkirmishTests.DaguzaGolemPatrol),
-        ("CE53 Raw Steel stretch after cavalry charges, line tracking and tether cleanup", SkirmishTests.HereComesTheCavalry)
+        ("CE53 Raw Steel stretch after cavalry charges, line tracking and tether cleanup", SkirmishTests.HereComesTheCavalry),
+        ("CE61 alternate opener, opposite satellite rows, duplicate hits, cancellation and timeout", SkirmishTests.MagitekBarrageAndSweep)
     ];
     foreach (var test in tests)
     {

@@ -949,4 +949,31 @@ static class SkirmishTests
         f.Step(6.1f);
         f.Empty();
     }
+
+    public static void PatrolDuringGrandSword()
+    {
+        using var f = new Fight();
+        var center = f.Boss.Position;
+        var patrol = f.Spawn(0x2E4E, 0);
+        f.Move(patrol, center + new WDir(-22, 41));
+        f.Cast(f.Boss, 21553, 9, 0);
+        f.Step(8.72f);
+        f.Cast(patrol, 21247, 4, 0);
+        var hints = f.Hints();
+        Check(f.Areas().Length == 2 && hints.ForbiddenZones.Count == 2
+            && hints.ForbiddenZones.Any(z => z.Item1.Contains(patrol.Position)), "Missing patrol spin during Grand Sword");
+        Check(!hints.ForbiddenZones.Any(z => z.Item1.Contains(center + new WDir(6, 0))), "Melee safe corner lost");
+        f.Step(0.28f);
+        f.Strike(21553, 0);
+        f.Stop(f.Boss);
+        f.Step(0.85f);
+        f.Stop(patrol);
+        Check(f.Areas().Single().Check(center + (-120).Degrees().ToDirection() * 6f)
+            && f.Hints().ForbiddenZones.Count == 1, "Patrol interruption changed the next slice");
+        f.Step(1.91f);
+        f.Strike(21555, -120);
+        f.Step(2.76f);
+        f.Strike(21555, 120);
+        f.Empty();
+    }
 }

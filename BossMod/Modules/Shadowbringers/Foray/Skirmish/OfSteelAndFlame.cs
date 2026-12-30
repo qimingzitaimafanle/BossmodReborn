@@ -1,4 +1,4 @@
-﻿namespace BossMod.Shadowbringers.Foray.Skirmish.OfSteelAndFlame;
+namespace BossMod.Shadowbringers.Foray.Skirmish.OfSteelAndFlame;
 
 public enum OID : uint
 {
@@ -149,7 +149,7 @@ sealed class CacusStates : StateMachineBuilder
 {
     public CacusStates(BossModule module) : base(module)
     {
-        var phase = TrivialPhase()
+        var phase = TrivialPhase().WithSouthernPatrols()
             .ActivateOnEnter<ThermalShock>()
             .ActivateOnEnter<TridirectionalFlame>()
             .ActivateOnEnter<PyreticEruption>()

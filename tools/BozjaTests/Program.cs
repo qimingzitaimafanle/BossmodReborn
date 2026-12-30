@@ -36,7 +36,8 @@ static void Run()
         ("CE25 wind landing, surviving pillars, immunity and late arrival", SkirmishTests.LunarCry),
         ("CE27 wave handoff, independent rotating beams, salvo and cleanup", SkirmishTests.MagitekPlatoon),
         ("1733 packs, simultaneous rings, overlapping lines, target eligibility and wipe", SkirmishTests.PagagaReturns),
-        ("1742 slasher and vanguard handoff, drill, overload and local air raids", SkirmishTests.SiciniusProduction)
+        ("1742 slasher and vanguard handoff, drill, overload and local air raids", SkirmishTests.SiciniusProduction),
+        ("1625 interrupt, late beast handoff and 1626 transition", SkirmishTests.ForAbsentFriends)
     ];
     foreach (var test in tests)
     {

@@ -2,7 +2,7 @@ namespace BossMod.Shadowbringers.Foray.Skirmish;
 
 // Several engagements consist of separate packs. Pick one live anchor for the
 // entire FATE, including when the player arrives after the first pack has died.
-public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uint fate, WPos center, uint[] anchors)
+public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uint fate, WPos center, uint[] anchors, uint preferredTarget = 0)
     : BossModule(ws, primary, center, new ArenaBoundsCircle(50f, AllowObstacleMap: true, AllowDrawing3DArenaBounds: false))
 {
     private bool Engaged(Actor actor) => actor.FateID == fate && actor.InCombat && actor.IsTargetable && !actor.IsAlly && !actor.IsDeadOrDestroyed;
@@ -35,7 +35,7 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
             return;
         foreach (var enemy in hints.PotentialTargets)
             if ((enemy.Priority is 0 or AIHints.Enemy.PriorityUndesirable) && Engaged(enemy.Actor) && Array.IndexOf(anchors, enemy.Actor.OID) >= 0)
-                enemy.Priority = 1;
+                enemy.Priority = enemy.Actor.OID == preferredTarget ? 2 : 1;
     }
 
     protected override void DrawEnemies(int pcSlot, Actor pc)

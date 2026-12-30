@@ -21,12 +21,20 @@ public enum AID : uint
     FireII = 21198 // TamedBandersnatch->location, 3.0s cast, range 5 circle
 }
 
-sealed class MarchingBreath(BossModule module) : Components.CastHint(module, (uint)AID.MarchingBreath, "Interrupt!", true);
-sealed class TacticalTornado(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TacticalTornado, 6f);
-sealed class TacticalAero(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TacticalAero, new AOEShapeRect(40f, 4f));
-sealed class TacticalWater(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TacticalWater, 8f);
-sealed class CatchingClaws(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CatchingClaws, new AOEShapeCone(9f, 45f.Degrees()));
-sealed class FireII(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FireII, 5f);
+sealed class MarchingBreath(BossModule module) : Components.CastInterruptHint(module, (uint)AID.MarchingBreath, showNameInHint: true)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (caster is { OID: (uint)OID.Boss, FateID: 1625, IsAlly: false } && spell.Interruptible)
+            base.OnCastStarted(caster, spell);
+    }
+}
+
+sealed class TacticalTornado(BossModule module) : SkirmishAOE(module, (uint)AID.TacticalTornado, new AOEShapeCircle(6f));
+sealed class TacticalAero(BossModule module) : SkirmishAOE(module, (uint)AID.TacticalAero, new AOEShapeRect(40f, 4f));
+sealed class TacticalWater(BossModule module) : SkirmishAOE(module, (uint)AID.TacticalWater, new AOEShapeCircle(8f));
+sealed class CatchingClaws(BossModule module) : SkirmishAOE(module, (uint)AID.CatchingClaws, new AOEShapeCone(9f, 45f.Degrees()));
+sealed class FireII(BossModule module) : SkirmishAOE(module, (uint)AID.FireII, new AOEShapeCircle(5f));
 
 sealed class ForAbsentFriendsStates : StateMachineBuilder
 {
@@ -42,33 +50,17 @@ sealed class ForAbsentFriendsStates : StateMachineBuilder
     }
 }
 
+// Dyunbu can leave the fight over 25s before her remaining beasts stop attacking.
+public abstract class ForAbsentFriendsSkirmish(WorldState ws, Actor primary)
+    : BozjaSkirmish(ws, primary, 735, 1625, new(-234.1f, 260.1f), [(uint)OID.Boss, (uint)OID.TamedBandersnatch, (uint)OID.Beastmaster], (uint)OID.Boss);
+
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 735u, NameID = 1625u)]
-public sealed class ForAbsentFriends(WorldState ws, Actor primary) : OpenWorldFate(ws, primary)
-{
-    private static readonly uint[] adds = [(uint)OID.Beastmaster, (uint)OID.TamedBandersnatch];
+public sealed class ForAbsentFriends(WorldState ws, Actor primary) : ForAbsentFriendsSkirmish(ws, primary);
 
-    // Check against live PrimaryActor position because OpenWorldFate's Arena.Center stays at spawn position until after CheckPull succeeds.
-    protected override bool CheckPull() => PrimaryActor.IsTargetable && PrimaryActor.InCombat && (Raid.Player()?.Position.InCircle(PrimaryActor.Position, 50f) ?? false);
-    public override bool CheckReset() => !PrimaryActor.InCombat || !(Raid.Player()?.Position.InCircle(PrimaryActor.Position, 60f) ?? false);
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 735u, NameID = 1625u,
+    PrimaryActorOID = (uint)OID.TamedBandersnatch, StatesType = typeof(ForAbsentFriendsStates))]
+public sealed class TamedBandersnatch(WorldState ws, Actor primary) : ForAbsentFriendsSkirmish(ws, primary);
 
-    protected override void DrawEnemies(int pcSlot, Actor pc)
-    {
-        Arena.Actor(PrimaryActor);
-        Arena.Actors(this, adds);
-    }
-
-    protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        var count = hints.PotentialTargets.Count;
-        for (var i = 0; i < count; ++i)
-        {
-            var e = hints.PotentialTargets[i];
-            e.Priority = e.Actor.OID switch
-            {
-                (uint)OID.Boss => 1,
-                _ when e.Actor.InCombat => 0,
-                _ => AIHints.Enemy.PriorityUndesirable
-            };
-        }
-    }
-}
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Local replay evidence", GroupType = BossModuleInfo.GroupType.ForayFATE, GroupID = 735u, NameID = 1625u,
+    PrimaryActorOID = (uint)OID.Beastmaster, StatesType = typeof(ForAbsentFriendsStates))]
+public sealed class Beastmaster(WorldState ws, Actor primary) : ForAbsentFriendsSkirmish(ws, primary);

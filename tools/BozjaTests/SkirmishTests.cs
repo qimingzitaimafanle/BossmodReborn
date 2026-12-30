@@ -321,4 +321,50 @@ static class SkirmishTests
         f.Stop(helper);
         f.Empty();
     }
+
+    public static void ForAbsentFriends()
+    {
+        WPos center = new(-234.1f, 260.1f);
+        using var f = new Fight(0x2FAA, 1625, 1625, center);
+        var beast = f.Spawn(0x2FAC, 1625);
+        var other = f.Spawn(0x2FAC, 1625);
+        f.Engage(beast);
+        f.Engage(other);
+        f.World.Execute(new ActorState.OpCastInfo(f.Boss.InstanceID, new()
+        {
+            Action = new(ActionType.Spell, 21281),
+            TargetID = f.Boss.InstanceID,
+            Location = center.ToVec3(),
+            Interruptible = true,
+            TotalTime = 10 - ActorCastInfo.NPCFinishDelay
+        }));
+        f.Step(0.1f);
+        var hints = new AIHints();
+        foreach (var target in new[] { f.Boss, beast })
+            hints.PotentialTargets.Add(hints.RentEnemy(target.CharacterSpawnIndex, target, 0, false));
+        f.Module.CalculateAIHints(0, f.Player, default, hints);
+        Check(hints.PotentialTargets[0].ShouldBeInterrupted && !hints.PotentialTargets[1].ShouldBeInterrupted &&
+            hints.PotentialTargets[0].Priority > hints.PotentialTargets[1].Priority, "Interrupt the healer, not its beasts");
+        f.Stop(f.Boss);
+        hints = new();
+        hints.PotentialTargets.Add(hints.RentEnemy(f.Boss.CharacterSpawnIndex, f.Boss, 0, false));
+        f.Module.CalculateAIHints(0, f.Player, default, hints);
+        Check(!hints.PotentialTargets[0].ShouldBeInterrupted, "Stale interrupt");
+
+        f.Cast(beast, 21197, 3, 0);
+        f.Cast(other, 21198, 3, 0, center + new WDir(10, 0));
+        f.World.Execute(new ActorState.OpCombat(f.Boss.InstanceID, false));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor.OID == 0x2FAC && f.Areas().Length == 2
+            && f.Hints().ForbiddenZones.Count == 2, "Dyunbu departure removed beast casts");
+        f.Stop(beast);
+        f.Stop(other);
+        f.Empty();
+        f.Step(25);
+        f.Cast(other, 21197, 3, 90);
+        Check(f.Areas().Single().Check(center + new WDir(7, 0)), "Tail cast missing");
+        f.World.Execute(new ClientState.OpActiveFateChange(new(1626, center.ToVec3(), 50, 0, 0, 0)));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "1625 kept control during the next skirmish");
+    }
 }

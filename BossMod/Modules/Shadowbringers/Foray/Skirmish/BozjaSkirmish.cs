@@ -27,6 +27,17 @@ public abstract class BozjaSkirmish(WorldState ws, Actor primary, uint zone, uin
     protected override bool CheckPull() => InEncounter(50f);
     public override bool CheckReset() => !InEncounter(60f);
 
+    protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        // A public engagement may already be fighting another party. Do not
+        // promote idle packs, targets outside level sync or protected actors.
+        if (WorldState.Client.ActiveFate.ID != fate)
+            return;
+        foreach (var enemy in hints.PotentialTargets)
+            if ((enemy.Priority is 0 or AIHints.Enemy.PriorityUndesirable) && Engaged(enemy.Actor) && Array.IndexOf(anchors, enemy.Actor.OID) >= 0)
+                enemy.Priority = 1;
+    }
+
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
         foreach (var oid in anchors)

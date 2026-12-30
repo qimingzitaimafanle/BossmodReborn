@@ -250,4 +250,43 @@ static class SkirmishTests
         f.Step(0.1f);
         Check(f.ActiveCount == 0, "Did not release on exit");
     }
+
+    public static void PagagaReturns()
+    {
+        WPos center = new(199.6f, -357.9f);
+        using var f = new Fight(0x337F, 1733, 1733, center, 975, 778);
+        f.Cast(f.Boss, 24895, 4, 0);
+        Check(f.Areas().Single().Shape is AOEShapeCircle { Radius: 8 }, "First pack missing");
+        var trainer = f.Spawn(0x337C, 1733);
+        f.Engage(trainer);
+        Check(f.ActiveCount == 1 && f.Module.PrimaryActor == trainer && f.Areas().Length == 1, "Pack-to-Pagaga handoff");
+        f.Stop(f.Boss);
+        var bird = f.Spawn(0x337D, 1733);
+        var second = f.Spawn(0x337E, 1733);
+        f.Engage(bird);
+        f.Engage(second);
+        f.Move(bird, center + new WDir(-8, 0));
+        f.Move(second, center + new WDir(8, 0));
+        f.Cast(bird, 24893, 4.5f, 0);
+        f.Cast(second, 24893, 4.5f, 0);
+        var zones = f.Hints().ForbiddenZones;
+        Check(zones.Count == 2 && !zones.Any(z => z.Item1.Contains(center))
+            && zones.Count(z => z.Item1.Contains(center + new WDir(6, 0))) == 1, "Two Cold Pulse rings");
+        f.Stop(second);
+        f.Cast(second, 24891, 3, 90);
+        Check(f.Areas().Length == 2 && f.Hints().ForbiddenZones.Count == 2, "Different bird attacks are simultaneous");
+        f.Stop(bird);
+        f.Stop(second);
+        f.Cast(trainer, 24886, 3, 0);
+        Check(f.Areas().Length == 0 && f.Hints().PredictedDamage.Count == 1, "Raidwide must not forbid the arena");
+        f.Stop(trainer);
+        var hints = new AIHints();
+        foreach (var target in new[] { trainer, bird, second, f.Spawn(0x337D, 1733), f.Spawn(0x337D, 1736) })
+            hints.PotentialTargets.Add(new(target, target == second ? AIHints.Enemy.PriorityInvincible : AIHints.Enemy.PriorityUndesirable, false));
+        f.Module.CalculateAIHints(0, f.Player, default, hints);
+        Check(hints.PotentialTargets.Count(e => e.Priority == 1) == 2 && hints.PotentialTargets[2].Priority == AIHints.Enemy.PriorityInvincible, "Wrong target eligibility");
+        f.Move(f.Player, center + new WDir(61, 0));
+        f.Step(0.1f);
+        Check(f.ActiveCount == 0, "Birds kept module on exit");
+    }
 }
